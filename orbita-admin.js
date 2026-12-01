@@ -1,0 +1,374 @@
+/* Órbita Geek — Painel de Moderador / Admin via Supabase */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const slugify = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80) || `item-${Date.now()}`;
+
+  const getSupabase = () => window.OG_DB?.db || window.OG_DB?.supabase || window.supabaseClient || window.sb || null;
+
+  let currentUser = null;
+  let isMod = false;
+  let dbCalendarItems = [];
+
+  async function checkModRole(user) {
+    if (!user) return false;
+    const sb = getSupabase();
+    if (!sb) return false;
+
+    const metaRole = user.app_metadata?.role || user.user_metadata?.role || "";
+    if (metaRole === "admin" || metaRole === "moderator") return true;
+
+    try {
+      const { data, error } = await sb
+        .from("moderators")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!error && data) return true;
+    } catch (_) {}
+
+    return false;
+  }
+
+  function mergeCalendar(items) {
+    dbCalendarItems = Array.isArray(items) ? items : [];
+    const base = Array.isArray(window.OG_CONTEUDO?.lancamentos) ? window.OG_CONTEUDO.lancamentos : [];
+    const map = new Map();
+    [...base, ...dbCalendarItems].forEach((item) => {
+      if (item && item.id) map.set(item.id, item);
+    });
+    if (window.OG_CONTEUDO) {
+      window.OG_CONTEUDO.lancamentos = Array.from(map.values());
+    }
+    document.dispatchEvent(new CustomEvent("og:calendar-updated"));
+  }
+
+  async function loadRemoteCalendar() {
+    const sb = getSupabase();
+    if (!sb) return;
+    try {
+      const { data, error } = await sb
+        .from("lancamentos")
+        .select("*")
+        .order("inicio", { ascending: true });
+      if (!error && Array.isArray(data)) {
+        mergeCalendar(data);
+      }
+    } catch (_) {}
+  }
+
+  async function loadRemoteNews() {
+    const sb = getSupabase();
+    if (!sb || typeof window.OG?.setAutoNews !== "function") return;
+    try {
+      const { data, error } = await sb
+        .from("auto_news")
+        .select("*")
+        .order("data", { ascending: false })
+        .limit(30);
+      if (!error && Array.isArray(data)) {
+        window.OG.setAutoNews(data);
+      }
+    } catch (_) {}
+  }
+
+  function ensurePanelUI() {
+    if ($("ogModPanel")) return;
+
+    const container = document.createElement("section");
+    container.id = "ogModPanel";
+    container.className = "tab";
+    container.style.padding = "24px 0";
+    container.innerHTML = `
+      <div class="card pad" style="max-width:780px;margin:0 auto">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+          <div>
+            <span class="tag">Painel Moderador</span>
+            <h2 style="margin:6px 0 0">Publicar Notícias, Filmes e Lançamentos</h2>
+          </div>
+          <button type="button" class="btn s sm" id="ogModLogout" style="display:none">Sair da conta</button>
+        </div>
+
+        <div id="ogModLoginBox">
+          <p class="muted" style="margin-bottom:12px">Entre com sua conta de moderador cadastrada no Supabase para liberar a publicação.</p>
+          <form id="ogModLoginForm" style="display:grid;gap:10px">
+            <input type="email" id="ogModEmail" placeholder="E-mail de moderador" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+            <input type="password" id="ogModPass" placeholder="Senha" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+            <button type="submit" class="btn">Entrar como moderador</button>
+          </form>
+          <p id="ogModAuthMsg" class="muted" style="margin-top:10px"></p>
+        </div>
+
+        <div id="ogModEditorBox" style="display:none">
+          <p id="ogModUserInfo" class="muted" style="margin-bottom:14px"></p>
+          <form id="ogModPublishForm" style="display:grid;gap:12px">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+              <label style="display:grid;gap:4px">
+                <span>Onde publicar</span>
+                <select id="ogPubDestino" style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#121622;color:#fff">
+                  <option value="noticia">Notícia (auto_news)</option>
+                  <option value="lancamento">Lançamento / Filme / Jogo / Evento</option>
+                </select>
+              </label>
+
+              <label style="display:grid;gap:4px">
+                <span>Categoria / Tipo</span>
+                <select id="ogPubTipo" style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#121622;color:#fff">
+                  <option value="Games">Games</option>
+                  <option value="Cinema">Cinema</option>
+                  <option value="Séries">Séries</option>
+                  <option value="HQs & Mangás">HQs & Mangás</option>
+                  <option value="Tecnologia">Tecnologia</option>
+                  <option value="Filme">Filme</option>
+                  <option value="Jogo">Jogo</option>
+                  <option value="Evento">Evento</option>
+                </select>
+              </label>
+
+              <label style="display:grid;gap:4px">
+                <span>Data / Estreia</span>
+                <input type="date" id="ogPubData" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+              </label>
+            </div>
+
+            <label style="display:grid;gap:4px">
+              <span>Título</span>
+              <input type="text" id="ogPubTitulo" placeholder="Ex.: Novo trailer ou estreia de dezembro" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+            </label>
+
+            <label style="display:grid;gap:4px">
+              <span>Resumo / Detalhe</span>
+              <input type="text" id="ogPubResumo" placeholder="Resumo curto que aparece no card" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+            </label>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+              <label style="display:grid;gap:4px">
+                <span>URL da Imagem / Banner (opcional)</span>
+                <input type="text" id="ogPubImagem" placeholder="./og-imagem.jpg ou https://..." style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+              </label>
+              <label style="display:grid;gap:4px">
+                <span>Link da Fonte / Matéria (opcional)</span>
+                <input type="url" id="ogPubUrl" placeholder="https://..." style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
+              </label>
+            </div>
+
+            <label id="ogPubTextoWrap" style="display:grid;gap:4px">
+              <span>Texto completo da notícia (separe parágrafos com linha em branco)</span>
+              <textarea id="ogPubTexto" rows="5" placeholder="Escreva os parágrafos da matéria..." style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit"></textarea>
+            </label>
+
+            <button type="submit" class="btn" id="ogPubSubmit">Publicar agora</button>
+          </form>
+          <p id="ogPubStatus" class="muted" style="margin-top:12px"></p>
+        </div>
+      </div>
+    `;
+
+    const main = document.querySelector("main") || document.body;
+    main.appendChild(container);
+
+    const today = new Date().toISOString().slice(0, 10);
+    if ($("ogPubData")) $("ogPubData").value = today;
+
+    $("ogModLoginForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sb = getSupabase();
+      if (!sb?.auth) {
+        if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "Cliente Supabase não encontrado na página.";
+        return;
+      }
+      const email = $("ogModEmail").value.trim();
+      const password = $("ogModPass").value;
+      if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "Entrando...";
+
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = `Erro ao entrar: ${error.message}`;
+        return;
+      }
+      await refreshAuthState(data.user);
+    });
+
+    $("ogModLogout")?.addEventListener("click", async () => {
+      const sb = getSupabase();
+      if (sb?.auth) await sb.auth.signOut();
+      await refreshAuthState(null);
+    });
+
+    $("ogModPublishForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentUser || !isMod) {
+        if ($("ogPubStatus")) $("ogPubStatus").textContent = "Apenas conta de moderador autorizada pode publicar.";
+        return;
+      }
+      const sb = getSupabase();
+      if (!sb) return;
+
+      const destino = $("ogPubDestino").value;
+      const tipo = $("ogPubTipo").value;
+      const dataStr = $("ogPubData").value || new Date().toISOString().slice(0, 10);
+      const titulo = $("ogPubTitulo").value.trim();
+      const resumo = $("ogPubResumo").value.trim();
+      const imagem = ($("ogPubImagem").value.trim() || "./og-imagem.jpg");
+      const fonteUrl = $("ogPubUrl").value.trim();
+      const textoRaw = $("ogPubTexto").value.trim();
+
+      if (!titulo || !resumo) return;
+
+      if ($("ogPubSubmit")) $("ogPubSubmit").disabled = true;
+      if ($("ogPubStatus")) $("ogPubStatus").textContent = "Publicando no Supabase...";
+
+      try {
+        if (destino === "noticia") {
+          const slug = `${slugify(titulo)}-${Date.now().toString(36).slice(-4)}`;
+          const paragrafos = textoRaw
+            ? textoRaw.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+            : [resumo];
+
+          const payload = {
+            slug,
+            titulo,
+            resumo,
+            categoria: tipo,
+            data: dataStr,
+            autor: currentUser.email || "Moderador",
+            imagem,
+            credito: "Órbita Geek",
+            url: fonteUrl || null,
+            fonteUrl: fonteUrl || null,
+            fonte: fonteUrl ? new URL(fonteUrl).hostname.replace(/^www\./, "") : "Órbita Geek",
+            texto: paragrafos,
+          };
+
+          const { error } = await sb.from("auto_news").insert(payload);
+          if (error) throw error;
+          await loadRemoteNews();
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada com sucesso!";
+        } else {
+          const id = `${slugify(titulo)}-${Date.now().toString(36).slice(-4)}`;
+          const payload = {
+            id,
+            titulo,
+            tipo,
+            inicio: dataStr,
+            detalhe: resumo,
+            banner: imagem,
+            fonteUrl: fonteUrl || null,
+          };
+
+          const { error } = await sb.from("lancamentos").insert(payload);
+          if (error) throw error;
+          await loadRemoteCalendar();
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado no calendário!";
+        }
+
+        $("ogModPublishForm").reset();
+        if ($("ogPubData")) $("ogPubData").value = new Date().toISOString().slice(0, 10);
+      } catch (err) {
+        if ($("ogPubStatus")) $("ogPubStatus").textContent = `Falha ao publicar: ${err.message || err}`;
+      } finally {
+        if ($("ogPubSubmit")) $("ogPubSubmit").disabled = false;
+      }
+    });
+  }
+
+  function ensureNavButton() {
+    const nav = $("nav");
+    if (!nav || nav.querySelector('[data-go="mod-painel"]')) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.dataset.go = "mod-painel";
+    btn.textContent = "Moderador";
+    nav.appendChild(btn);
+  }
+
+  function activateModTab() {
+    ensurePanelUI();
+    document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("on", s.id === "ogModPanel"));
+    document.querySelectorAll("nav button[data-go]").forEach((b) => {
+      if (b.dataset.go === "mod-painel") b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
+    $("nav")?.classList.remove("open");
+    $("menu")?.setAttribute("aria-expanded", "false");
+    document.title = "Painel Moderador — Órbita Geek";
+  }
+
+  async function refreshAuthState(user) {
+    ensurePanelUI();
+    currentUser = user || null;
+    isMod = currentUser ? await checkModRole(currentUser) : false;
+
+    const loginBox = $("ogModLoginBox");
+    const editorBox = $("ogModEditorBox");
+    const logoutBtn = $("ogModLogout");
+
+    if (!currentUser) {
+      if (loginBox) loginBox.style.display = "block";
+      if (editorBox) editorBox.style.display = "none";
+      if (logoutBtn) logoutBtn.style.display = "none";
+      return;
+    }
+
+    if (!isMod) {
+      if (loginBox) loginBox.style.display = "block";
+      if (editorBox) editorBox.style.display = "none";
+      if (logoutBtn) logoutBtn.style.display = "inline-flex";
+      if ($("ogModAuthMsg")) {
+        $("ogModAuthMsg").textContent = `Conta ${currentUser.email} conectada, mas sem permissão de moderador na tabela "moderators" ou metadata.`;
+      }
+      return;
+    }
+
+    if (loginBox) loginBox.style.display = "none";
+    if (editorBox) editorBox.style.display = "block";
+    if (logoutBtn) logoutBtn.style.display = "inline-flex";
+    if ($("ogModUserInfo")) {
+      $("ogModUserInfo").textContent = `Logado como moderador: ${currentUser.email}`;
+    }
+  }
+
+  function handleHash() {
+    if (location.hash === "#/mod-painel") {
+      activateModTab();
+    } else {
+      $("ogModPanel")?.classList.remove("on");
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    ensureNavButton();
+    ensurePanelUI();
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest('[data-go="mod-painel"]');
+      if (btn) {
+        e.preventDefault();
+        location.hash = "#/mod-painel";
+        activateModTab();
+      }
+    });
+
+    window.addEventListener("hashchange", handleHash);
+    handleHash();
+
+    const sb = getSupabase();
+    if (sb?.auth) {
+      const { data } = await sb.auth.getSession();
+      await refreshAuthState(data?.session?.user || null);
+      sb.auth.onAuthStateChange((_event, session) => {
+        refreshAuthState(session?.user || null);
+      });
+    }
+
+    await loadRemoteNews();
+    await loadRemoteCalendar();
+  });
+})();
