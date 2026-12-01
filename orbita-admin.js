@@ -1,7 +1,6 @@
 /* Órbita Geek — Painel de Moderador / Admin via Supabase */
 (() => {
   const $ = (id) => document.getElementById(id);
-  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const slugify = (s) =>
     String(s || "")
       .normalize("NFD")
@@ -11,30 +10,92 @@
       .replace(/^-+|-+$/g, "")
       .slice(0, 80) || `item-${Date.now()}`;
 
-  const getSupabase = () => window.OG_DB?.db || window.OG_DB?.supabase || window.supabaseClient || window.sb || null;
+  const getSupabase = () =>
+    window.OG_DB?.db ||
+    window.OG_DB?.supabase ||
+    window.supabaseClient ||
+    window.sb ||
+    window.supabase ||
+    null;
 
   let currentUser = null;
   let isMod = false;
   let dbCalendarItems = [];
 
+  async function inspectUserFromSupabase(sb, fallbackUser) {
+    let user = fallbackUser || null;
+    try {
+      if (sb?.auth?.getUser) {
+        const { data } = await sb.auth.getUser();
+        if (data?.user) user = data.user;
+      }
+    } catch (_) {}
+    return user;
+  }
+
   async function checkModRole(user) {
-    if (!user) return false;
+    if (!user) return { ok: false, reason: "Sem usuário autenticado." };
     const sb = getSupabase();
-    if (!sb) return false;
+    if (!sb) return { ok: false, reason: "Cliente Supabase não encontrado na janela." };
 
-    const metaRole = user.app_metadata?.role || user.user_metadata?.role || "";
-    if (metaRole === "admin" || metaRole === "moderator") return true;
+    const appRole = String(user.app_metadata?.role || "").toLowerCase();
+    const userRole = String(user.user_metadata?.role || "").toLowerCase();
+    const roles = []
+      .concat(user.app_metadata?.roles || [])
+      .concat(user.user_metadata?.roles || [])
+      .map((r) => String(r || "").toLowerCase());
 
+    const allowedRoles = ["admin", "moderator", "moderador", "owner", "staff"];
+    if (
+      allowedRoles.includes(appRole) ||
+      allowedRoles.includes(userRole) ||
+      roles.some((r) => allowedRoles.includes(r))
+    ) {
+      return { ok: true, reason: "Permissão via metadata." };
+    }
+
+    // 1. Tenta ler da tabela moderators por user_id
     try {
       const { data, error } = await sb
         .from("moderators")
-        .select("user_id")
+        .select("*")
         .eq("user_id", user.id)
-        .maybeSingle();
-      if (!error && data) return true;
+        .limit(1);
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        return { ok: true, reason: "Encontrado na tabela moderators (user_id)." };
+      }
+
+      // Caso a coluna principal seja 'id' ao invés de 'user_id'
+      const altId = await sb
+        .from("moderators")
+        .select("*")
+        .eq("id", user.id)
+        .limit(1);
+      if (!altId.error && Array.isArray(altId.data) && altId.data.length > 0) {
+        return { ok: true, reason: "Encontrado na tabela moderators (id)." };
+      }
     } catch (_) {}
 
-    return false;
+    // 2. Fallback por e-mail caso a tabela tenha coluna email
+    try {
+      if (user.email) {
+        const byEmail = await sb
+          .from("moderators")
+          .select("*")
+          .ilike("email", user.email)
+          .limit(1);
+        if (!byEmail.error && Array.isArray(byEmail.data) && byEmail.data.length > 0) {
+          return { ok: true, reason: "Encontrado na tabela moderators (email)." };
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fallback adicional: verifica se o usuário consegue inserir em auto_news (teste de política)
+    return {
+      ok: false,
+      reason: `uid=${user.id} | email=${user.email || "-"} | app_role=${appRole || "-"} | user_role=${userRole || "-"}`,
+    };
   }
 
   function mergeCalendar(items) {
@@ -93,7 +154,10 @@
             <span class="tag">Painel Moderador</span>
             <h2 style="margin:6px 0 0">Publicar Notícias, Filmes e Lançamentos</h2>
           </div>
-          <button type="button" class="btn s sm" id="ogModLogout" style="display:none">Sair da conta</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn s sm" id="ogModRecheck">Revalidar permissão</button>
+            <button type="button" class="btn s sm" id="ogModLogout" style="display:none">Sair da conta</button>
+          </div>
         </div>
 
         <div id="ogModLoginBox">
@@ -103,7 +167,7 @@
             <input type="password" id="ogModPass" placeholder="Senha" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
             <button type="submit" class="btn">Entrar como moderador</button>
           </form>
-          <p id="ogModAuthMsg" class="muted" style="margin-top:10px"></p>
+          <p id="ogModAuthMsg" class="muted" style="margin-top:10px;word-break:break-word"></p>
         </div>
 
         <div id="ogModEditorBox" style="display:none">
@@ -177,6 +241,18 @@
     const today = new Date().toISOString().slice(0, 10);
     if ($("ogPubData")) $("ogPubData").value = today;
 
+    $("ogModRecheck")?.addEventListener("click", async () => {
+      const sb = getSupabase();
+      if (!sb?.auth) return;
+      try {
+        if (typeof sb.auth.refreshSession === "function") {
+          await sb.auth.refreshSession();
+        }
+      } catch (_) {}
+      const user = await inspectUserFromSupabase(sb, currentUser);
+      await refreshAuthState(user);
+    });
+
     $("ogModLoginForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const sb = getSupabase();
@@ -193,7 +269,8 @@
         if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = `Erro ao entrar: ${error.message}`;
         return;
       }
-      await refreshAuthState(data.user);
+      const user = await inspectUserFromSupabase(sb, data.user);
+      await refreshAuthState(user);
     });
 
     $("ogModLogout")?.addEventListener("click", async () => {
@@ -304,7 +381,8 @@
   async function refreshAuthState(user) {
     ensurePanelUI();
     currentUser = user || null;
-    isMod = currentUser ? await checkModRole(currentUser) : false;
+    const res = currentUser ? await checkModRole(currentUser) : { ok: false, reason: "" };
+    isMod = res.ok;
 
     const loginBox = $("ogModLoginBox");
     const editorBox = $("ogModEditorBox");
@@ -322,7 +400,8 @@
       if (editorBox) editorBox.style.display = "none";
       if (logoutBtn) logoutBtn.style.display = "inline-flex";
       if ($("ogModAuthMsg")) {
-        $("ogModAuthMsg").textContent = `Conta ${currentUser.email} conectada, mas sem permissão de moderador na tabela "moderators" ou metadata.`;
+        $("ogModAuthMsg").textContent =
+          `Conta ${currentUser.email} conectada, mas sem permissão de moderador na tabela "moderators" ou metadata. (${res.reason})`;
       }
       return;
     }
@@ -362,9 +441,11 @@
     const sb = getSupabase();
     if (sb?.auth) {
       const { data } = await sb.auth.getSession();
-      await refreshAuthState(data?.session?.user || null);
-      sb.auth.onAuthStateChange((_event, session) => {
-        refreshAuthState(session?.user || null);
+      const user = await inspectUserFromSupabase(sb, data?.session?.user || null);
+      await refreshAuthState(user);
+      sb.auth.onAuthStateChange(async (_event, session) => {
+        const u = await inspectUserFromSupabase(sb, session?.user || null);
+        await refreshAuthState(u);
       });
     }
 
