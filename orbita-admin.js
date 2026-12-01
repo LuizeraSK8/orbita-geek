@@ -10,6 +10,13 @@
       .replace(/^-+|-+$/g, "")
       .slice(0, 80) || `item-${Date.now()}`;
 
+  const escapeHtml = (v) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
   const getSupabase = () =>
     window.OG_DB?.db ||
     window.OG_DB?.supabase ||
@@ -21,6 +28,7 @@
   let currentUser = null;
   let isMod = false;
   let dbCalendarItems = [];
+  let dbNewsItems = [];
 
   async function inspectUserFromSupabase(sb, fallbackUser) {
     let user = fallbackUser || null;
@@ -54,7 +62,6 @@
       return { ok: true, reason: "Permissão via metadata." };
     }
 
-    // 1. Tenta ler da tabela moderators por user_id
     try {
       const { data, error } = await sb
         .from("moderators")
@@ -66,7 +73,6 @@
         return { ok: true, reason: "Encontrado na tabela moderators (user_id)." };
       }
 
-      // Caso a coluna principal seja 'id' ao invés de 'user_id'
       const altId = await sb
         .from("moderators")
         .select("*")
@@ -77,7 +83,6 @@
       }
     } catch (_) {}
 
-    // 2. Fallback por e-mail caso a tabela tenha coluna email
     try {
       if (user.email) {
         const byEmail = await sb
@@ -91,11 +96,71 @@
       }
     } catch (_) {}
 
-    // 3. Fallback adicional: verifica se o usuário consegue inserir em auto_news (teste de política)
     return {
       ok: false,
       reason: `uid=${user.id} | email=${user.email || "-"} | app_role=${appRole || "-"} | user_role=${userRole || "-"}`,
     };
+  }
+
+  function isFilmItem(item) {
+    const tipo = String(item?.tipo || item?.categoria || "").toLowerCase();
+    return tipo.includes("filme") || tipo.includes("cinema") || tipo.includes("movie");
+  }
+
+  function renderRemoteFilmsIntoTab() {
+    const grid = $("films");
+    if (!grid) return;
+
+    // Remove cards injetados anteriormente pelo painel para não duplicar
+    grid.querySelectorAll('[data-og-mod-film="1"]').forEach((el) => el.remove());
+
+    const fromCalendar = (Array.isArray(dbCalendarItems) ? dbCalendarItems : []).filter(isFilmItem);
+    const fromNews = (Array.isArray(dbNewsItems) ? dbNewsItems : []).filter(isFilmItem).map((n) => ({
+      id: n.slug || n.titulo,
+      titulo: n.titulo,
+      tipo: "Filme",
+      inicio: n.data || "",
+      detalhe: n.resumo || "",
+      banner: n.imagem || "./og-imagem.jpg",
+      fonteUrl: n.fonteUrl || n.url || "",
+    }));
+
+    const combined = [...fromCalendar, ...fromNews];
+    const seen = new Set();
+    const unique = combined.filter((item) => {
+      const key = `${String(item.titulo || "").toLowerCase()}|${String(item.inicio || "")}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    unique.forEach((film, idx) => {
+      const card = document.createElement("article");
+      card.className = "film tilt";
+      card.dataset.ogModFilm = "1";
+
+      const artClass = `c${idx % 5}`;
+      const imgUrl = film.banner || "./og-imagem.jpg";
+      const dateText = film.inicio ? escapeHtml(film.inicio) : "Em breve";
+      const linkHtml = film.fonteUrl
+        ? `<a class="btn s sm" href="${escapeHtml(film.fonteUrl)}" target="_blank" rel="noopener noreferrer">Saiba mais</a>`
+        : "";
+
+      card.innerHTML = `
+        <div class="art poster ${artClass}">
+          <span class="new">NOVO</span>
+          <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(film.titulo)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" onerror="this.style.display='none'">
+          <span class="date">${dateText}</span>
+        </div>
+        <div class="pad">
+          <span class="tag">${escapeHtml(film.tipo || "Filme")}</span>
+          <h3>${escapeHtml(film.titulo)}</h3>
+          <p>${escapeHtml(film.detalhe || "")}</p>
+          ${linkHtml}
+        </div>
+      `;
+      grid.prepend(card);
+    });
   }
 
   function mergeCalendar(items) {
@@ -108,7 +173,8 @@
     if (window.OG_CONTEUDO) {
       window.OG_CONTEUDO.lancamentos = Array.from(map.values());
     }
-    document.dispatchEvent(new CustomEvent("og:calendar-updated"));
+    renderRemoteFilmsIntoTab();
+    document.dispatchEvent(new CustomEvent("og:calendar-updated", { detail: { items: dbCalendarItems } }));
   }
 
   async function loadRemoteCalendar() {
@@ -127,7 +193,7 @@
 
   async function loadRemoteNews() {
     const sb = getSupabase();
-    if (!sb || typeof window.OG?.setAutoNews !== "function") return;
+    if (!sb) return;
     try {
       const { data, error } = await sb
         .from("auto_news")
@@ -135,7 +201,12 @@
         .order("data", { ascending: false })
         .limit(30);
       if (!error && Array.isArray(data)) {
-        window.OG.setAutoNews(data);
+        dbNewsItems = data;
+        if (typeof window.OG?.setAutoNews === "function") {
+          window.OG.setAutoNews(data);
+        }
+        renderRemoteFilmsIntoTab();
+        document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: data } }));
       }
     } catch (_) {}
   }
@@ -185,12 +256,12 @@
               <label style="display:grid;gap:4px">
                 <span>Categoria / Tipo</span>
                 <select id="ogPubTipo" style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#121622;color:#fff">
-                  <option value="Games">Games</option>
+                  <option value="Filme">Filme</option>
                   <option value="Cinema">Cinema</option>
+                  <option value="Games">Games</option>
                   <option value="Séries">Séries</option>
                   <option value="HQs & Mangás">HQs & Mangás</option>
                   <option value="Tecnologia">Tecnologia</option>
-                  <option value="Filme">Filme</option>
                   <option value="Jogo">Jogo</option>
                   <option value="Evento">Evento</option>
                 </select>
@@ -343,7 +414,7 @@
           const { error } = await sb.from("lancamentos").insert(payload);
           if (error) throw error;
           await loadRemoteCalendar();
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado no calendário!";
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado com sucesso!";
         }
 
         $("ogModPublishForm").reset();
@@ -451,5 +522,6 @@
 
     await loadRemoteNews();
     await loadRemoteCalendar();
+    renderRemoteFilmsIntoTab();
   });
 })();
