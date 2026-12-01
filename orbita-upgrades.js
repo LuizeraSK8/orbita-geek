@@ -55,7 +55,6 @@
     const level = Math.floor(state.xp / 100) + 1;
     if (level > before) toast(`Nível ${level}! Você é ${rank(state.xp)}.`, "lvl");
   }
-  // XP por uma ação específica só uma vez (evita ganhar repetindo o clique)
   function reward(key, amount, reason) {
     state.missions.once = state.missions.once || {};
     if (state.missions.once[key]) return;
@@ -90,7 +89,7 @@
       const ok = state.missions.done[id];
       return `<li class="${ok ? "ok" : ""}"><svg class="i"><use href="#i-${ok ? "check" : "dot"}"/></svg><span>${label}</span><b>+${xp} XP</b></li>`;
     }).join("");
-    $("mCount").textContent = `${MISSIONS.filter(([id]) => state.missions.done[id]).length}/${MISSIONS.length}`;
+    if ($("mCount")) $("mCount").textContent = `${MISSIONS.filter(([id]) => state.missions.done[id]).length}/${MISSIONS.length}`;
   }
 
   /* ---------- DESAFIO DIÁRIO (a primeira opção de cada lista é a correta) ---------- */
@@ -125,13 +124,13 @@
     };
   }
 
-  /* ---------- NOTÍCIAS E OPINIÃO (cada matéria tem link próprio) ---------- */
+  /* ---------- NOTÍCIAS E OPINIÃO (cada matéria tem link próprio; fallback automático sem imagem) ---------- */
   const CATS = ["Todas", "Games", "Cinema", "Séries", "HQs & Mangás", "Tecnologia"];
   const byDate = (list) => [...(list || [])].sort((a, b) => when(b.data) - when(a.data));
-  // notícia só aparece com imagem; as automáticas chegam pelo orbita-noticias.js
   let autoNews = [];
   const brokenImages = new Set();
-  const allNews = () => byDate([...(C.noticias || []), ...autoNews].filter((n) => n.imagem && !brokenImages.has(n.imagem)));
+  const allNews = () => byDate([...(C.noticias || []), ...autoNews]);
+  const hasValidImg = (n) => Boolean(n.imagem && !brokenImages.has(n.imagem));
   const newsHref = (n) => (n.url ? safeUrl(n.url) : `#/noticias/${esc(n.slug)}`);
   const outside = (url) => (url ? ' target="_blank" rel="noopener noreferrer"' : "");
   const ago = (s) => {
@@ -144,35 +143,37 @@
     brokenImages.add(src); clearTimeout(redraw); redraw = setTimeout(renderNews, 150);
   }, true);
   function setAutoNews(list) {
-    autoNews = list; renderNews();
+    autoNews = Array.isArray(list) ? list : [];
+    renderNews();
     const note = $("newsStatus");
-    if (note) note.textContent = list.length ? `Atualização automática ligada · última notícia ${ago(list[0].data)}. Cada card automático abre a matéria no site de origem.` : "";
+    if (note) note.textContent = autoNews.length ? `Atualização automática ligada · última notícia ${ago(autoNews[0].data)}. Cada card automático abre a matéria no site de origem.` : "";
   }
   let category = "Todas", shown = 9;
   const card = (n, section, i) => `
     <article class="ncard tilt" data-slug="${esc(n.slug)}">
       ${section === "noticias" ? `<button type="button" class="save-news ${state.savedNews.some((s) => s.slug === n.slug) ? "saved" : ""}" data-save="${esc(n.slug)}" aria-label="Salvar leitura">★</button>` : ""}
       <a href="${section === "noticias" ? newsHref(n) : `#/${section}/${esc(n.slug)}`}"${outside(n.url)} style="text-decoration:none">
-        ${n.imagem ? `<img class="art" src="${safeUrl(n.imagem)}" alt="" loading="lazy" ${section === "noticias" ? `data-nimg="${esc(n.imagem)}"` : ""} style="width:100%;object-fit:cover">` : `<div class="art c${i % 5}"><span class="halftone"></span><svg class="i"><use href="#i-news"/></svg></div>`}
+        ${hasValidImg(n) ? `<img class="art" src="${safeUrl(n.imagem)}" alt="" loading="lazy" ${section === "noticias" ? `data-nimg="${esc(n.imagem)}"` : ""} style="width:100%;object-fit:cover">` : `<div class="art c${i % 5}"><span class="halftone"></span><svg class="i"><use href="#i-news"/></svg></div>`}
         <div class="pad"><div class="row"><span class="tag">${esc(n.categoria || "Opinião")}</span>${n.nota != null ? `<span class="heat">Nota ${esc(n.nota)}</span>` : `<small class="muted">${section === "noticias" ? ago(n.data) : fmtDate(n.data)}</small>`}</div>
         <h3>${esc(n.titulo)}</h3><p>${esc(n.resumo)}</p>${n.url ? `<small class="nsource">Via ${esc(n.fonte)} ↗</small>` : ""}</div>
       </a>
     </article>`;
 
   function renderArticle(section, slug) {
-    const list = section === "noticias" ? C.noticias : C.opinioes;
+    const list = section === "noticias" ? allNews() : C.opinioes;
     const box = $(section === "noticias" ? "newsArticle" : "opArticle");
     const listBox = $(section === "noticias" ? "newsList" : "opList");
+    if (!box || !listBox) return;
     const a = slug && (list || []).find((x) => x.slug === slug);
     box.hidden = !slug; listBox.hidden = Boolean(slug);
     if (!slug) return;
-    const base = C.siteUrl ? `${C.siteUrl.replace(/\/$/, "")}/${section}/${slug}.html` : `${location.origin}${location.pathname}#/${section}/${slug}`;
+    const base = C.siteUrl ? `${C.siteUrl.replace(/\/+$/, "")}/${section}/${slug}.html` : `${location.origin}${location.pathname}#/${section}/${slug}`;
     box.innerHTML = !a
       ? `<p class="muted">Essa matéria não foi encontrada.</p><a class="btn s sm" href="#/${section}">Voltar</a>`
       : `<a class="btn s sm" href="#/${section}">← Voltar</a>
          <article class="card pad article"><span class="tag">${esc(a.categoria || "Opinião do Luizera")}</span><h2>${esc(a.titulo)}</h2>
          <p class="muted">${esc(a.autor || "Órbita Geek")} · ${fmtDate(a.data, { dateStyle: "long" })}${a.nota != null ? ` · Nota ${esc(a.nota)}/10` : ""}</p>
-         ${a.imagem ? `<img src="${safeUrl(a.imagem)}" alt=""><small class="muted">${esc(a.credito || "")}</small>` : ""}
+         ${hasValidImg(a) ? `<img src="${safeUrl(a.imagem)}" alt=""><small class="muted">${esc(a.credito || "")}</small>` : ""}
          ${(a.texto || []).map((p) => `<p>${esc(p)}</p>`).join("")}
          ${a.fonteUrl ? `<p><a href="${safeUrl(a.fonteUrl)}" target="_blank" rel="noopener noreferrer">Fonte: ${esc(a.fonte || a.fonteUrl)}</a></p>` : ""}
          <button type="button" class="btn sm" id="shareArt">Compartilhar</button></article>`;
@@ -185,16 +186,16 @@
 
   function renderNews() {
     const all = allNews();
-    $("nfil").innerHTML = all.length ? CATS.map((c) => `<button type="button" class="chip" data-ncat="${c}" aria-pressed="${c === category}">${c}</button>`).join("") : "";
+    if ($("nfil")) $("nfil").innerHTML = all.length ? CATS.map((c) => `<button type="button" class="chip" data-ncat="${c}" aria-pressed="${c === category}">${c}</button>`).join("") : "";
     const list = category === "Todas" ? all : all.filter((n) => n.categoria === category);
-    $("news").innerHTML = list.length
+    if ($("news")) $("news").innerHTML = list.length
       ? list.slice(0, shown).map((n, i) => card(n, "noticias", i)).join("") + (list.length > shown ? `<button type="button" class="btn s" id="moreNews">Carregar mais</button>` : "")
       : empty("vigia", "A redação está se preparando", all.length ? "Ainda não há matérias nesta categoria." : "As primeiras notícias da Órbita chegam em breve.");
     const ops = byDate(C.opinioes);
     const opEmpty = empty("arcana", "Opinião do Luizera", "Críticas e recomendações assinadas estreiam em breve.");
-    $("opinions").innerHTML = ops.length ? ops.map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
-    $("homeOpinion").innerHTML = ops.length ? ops.slice(0, 2).map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
-    $("homeNews").innerHTML = all.length ? all.slice(0, 4).map((n, i) => card(n, "noticias", i)).join("") : empty("vigia", "Notícias a caminho", "Enquanto isso, veja o que está chegando no calendário.");
+    if ($("opinions")) $("opinions").innerHTML = ops.length ? ops.map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
+    if ($("homeOpinion")) $("homeOpinion").innerHTML = ops.length ? ops.slice(0, 2).map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
+    if ($("homeNews")) $("homeNews").innerHTML = all.length ? all.slice(0, 4).map((n, i) => card(n, "noticias", i)).join("") : empty("vigia", "Notícias a caminho", "Enquanto isso, veja o que está chegando no calendário.");
     paintMascots();
     document.dispatchEvent(new Event("og:news"));
   }
@@ -209,16 +210,18 @@
       <div class="evbtns"><button type="button" class="btn s sm" data-ics="${esc(x.id)}">+ Agenda</button><a class="btn s sm" href="${safeUrl(x.fonteUrl)}" target="_blank" rel="noopener noreferrer">Fonte</a></div></div>`;
   }
   function renderCalendar() {
-    const upcoming = [...(C.lancamentos || [])].filter((x) => endOf(x) > Date.now()).sort((a, b) => when(a.inicio) - when(b.inicio));
-    const types = ["Tudo", ...new Set(upcoming.map((x) => x.tipo))];
-    $("calFilters").innerHTML = types.map((t) => `<button type="button" class="chip" data-cal="${t}" aria-pressed="${t === calType}">${t}</button>`).join("");
-    const list = upcoming.filter((x) => calType === "Tudo" || x.tipo === calType);
-    $("calendar").innerHTML = list.length ? list.map(calendarItem).join("") : empty("vigia", "Calendário em atualização", "Novas datas entram em breve.");
-    $("homeCalendar").innerHTML = upcoming.slice(0, 3).map(calendarItem).join("");
-    paintMascots($("calendar"));
+    const allItems = [...(C.lancamentos || [])].sort((a, b) => when(a.inicio) - when(b.inicio));
+    const upcoming = allItems.filter((x) => endOf(x) > Date.now());
+    const sourceList = upcoming.length ? upcoming : allItems;
+    const types = ["Tudo", ...new Set(sourceList.map((x) => x.tipo))];
+    if ($("calFilters")) $("calFilters").innerHTML = types.map((t) => `<button type="button" class="chip" data-cal="${t}" aria-pressed="${t === calType}">${t}</button>`).join("");
+    const list = sourceList.filter((x) => calType === "Tudo" || x.tipo === calType);
+    if ($("calendar")) $("calendar").innerHTML = list.length ? list.map(calendarItem).join("") : empty("vigia", "Calendário em atualização", "Novas datas entram em breve.");
+    if ($("homeCalendar")) $("homeCalendar").innerHTML = sourceList.slice(0, 3).map(calendarItem).join("");
+    paintMascots($("calendar") || document);
   }
   function downloadICS(id) {
-    const x = C.lancamentos.find((i) => i.id === id); if (!x) return;
+    const x = (C.lancamentos || []).find((i) => i.id === id); if (!x) return;
     const z = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
     const day = (s, add = 0) => new Date(Date.parse(`${s}T12:00:00Z`) + add * 864e5).toISOString().slice(0, 10).replace(/-/g, "");
     const dates = x.inicio.length === 10 ? [`DTSTART;VALUE=DATE:${day(x.inicio)}`, `DTEND;VALUE=DATE:${day(x.inicio, 1)}`] : [`DTSTART:${z(when(x.inicio))}`, `DTEND:${z(endOf(x))}`];
@@ -236,17 +239,17 @@
 
   /* ---------- COLEÇÃO ---------- */
   function renderCollection() {
-    $("savedNewsCount").textContent = state.savedNews.length;
-    $("watchCount").textContent = state.watchlist.length;
-    $("buildCount").textContent = state.builds.length;
+    if ($("savedNewsCount")) $("savedNewsCount").textContent = state.savedNews.length;
+    if ($("watchCount")) $("watchCount").textContent = state.watchlist.length;
+    if ($("buildCount")) $("buildCount").textContent = state.builds.length;
     const row = (title, sub, side) => `<div class="collection-item"><div><strong>${esc(title)}</strong><p>${esc(sub)}</p></div>${side}</div>`;
-    $("savedNews").innerHTML = state.savedNews.map((n) => row(n.titulo, n.categoria, `<a class="btn s sm" href="${newsHref(n)}"${outside(n.url)}>Abrir</a>`)).join("") || `<p class="muted">Nenhuma leitura salva ainda.</p>`;
-    $("savedFilms").innerHTML = state.watchlist.map((f, i) => row(f.title, f.kind || "Watchlist", `<button type="button" class="btn s sm" data-unwatch="${i}">Remover</button>`)).join("") || `<p class="muted">Sua watchlist está vazia.</p>`;
-    $("savedBuilds").innerHTML = state.builds.map((b, i) => row(b.name, b.summary, `<span class="tag">${esc(b.total)}</span><button type="button" class="btn s sm" data-delbuild="${i}">Excluir</button>`)).join("") || `<p class="muted">Nenhuma build salva ainda.</p>`;
+    if ($("savedNews")) $("savedNews").innerHTML = state.savedNews.map((n) => row(n.titulo, n.categoria, `<a class="btn s sm" href="${newsHref(n)}"${outside(n.url)}>Abrir</a>`)).join("") || `<p class="muted">Nenhuma leitura salva ainda.</p>`;
+    if ($("savedFilms")) $("savedFilms").innerHTML = state.watchlist.map((f, i) => row(f.title, f.kind || "Watchlist", `<button type="button" class="btn s sm" data-unwatch="${i}">Remover</button>`)).join("") || `<p class="muted">Sua watchlist está vazia.</p>`;
+    if ($("savedBuilds")) $("savedBuilds").innerHTML = state.builds.map((b, i) => row(b.name, b.summary, `<span class="tag">${esc(b.total)}</span><button type="button" class="btn s sm" data-delbuild="${i}">Excluir</button>`)).join("") || `<p class="muted">Nenhuma build salva ainda.</p>`;
   }
   function renderFilms() {
     const films = (C.lancamentos || []).filter((x) => x.tipo === "Filme");
-    $("films").innerHTML = films.map((f, i) => {
+    if ($("films")) $("films").innerHTML = films.map((f, i) => {
       const on = state.watchlist.some((w) => w.title === f.titulo);
       return `<article class="film ${i === 0 ? "star" : ""}"><div class="art poster c${i % 5}"><span class="halftone"></span><span class="date">${fmtDate(f.inicio)}</span><svg class="i"><use href="#i-film"/></svg></div>
         <div class="pad"><h3>${esc(f.titulo)}</h3><p>${esc(f.detalhe)}</p><button type="button" class="btn s sm w" data-watch="${esc(f.titulo)}">${on ? "Na watchlist ✓" : "Adicionar à watchlist"}</button></div></article>`;
@@ -260,10 +263,11 @@
       ["Console de nova geração", "Consoles", ["Amazon", "Magazine Luiza", "Kabum"]], ["Action figure colecionável", "Colecionáveis", ["Mercado Livre", "Amazon"]],
     ];
     const renderDeals = () => {
+      if (!$("busca") || !$("deals")) return;
       const q = $("busca").value.trim().toLowerCase();
       $("deals").innerHTML = deals.filter(([t, c]) => `${t} ${c}`.toLowerCase().includes(q)).map(([t, c, stores]) => `<article class="card pad deal"><svg class="i"><use href="#i-tag"/></svg><span class="tag">${c}</span><h3>${t}</h3><div class="stores">${stores.map((s) => `<a class="btn s sm" href="https://www.google.com/search?q=${encodeURIComponent(`${s} ${t}`)}" target="_blank" rel="noopener noreferrer">${s}</a>`).join("")}</div></article>`).join("") || `<p class="muted">Nada encontrado.</p>`;
     };
-    renderDeals(); $("busca").addEventListener("input", renderDeals);
+    renderDeals(); $("busca")?.addEventListener("input", renderDeals);
   }
 
   /* ---------- PERFIL E CARTÃO COMPARTILHÁVEL ---------- */
@@ -306,6 +310,7 @@
     } catch (e) { if (e.name !== "AbortError") toast("Não consegui gerar a imagem. Abra o site pelo endereço publicado.", "warn"); }
   }
   function setupProfile() {
+    if (!$("nick") || !$("cores") || !$("heroGrid") || !$("fNick")) return;
     $("nick").value = state.nick === "Recruta" ? "" : state.nick;
     $("cores").innerHTML = ["#f5b301", "#38bdf8", "#4ade80", "#f472b6", "#c084fc"].map((c) => `<button type="button" class="sw" style="background:${c}" data-col="${c}" aria-label="Cor ${c}" aria-pressed="${state.nickColor === c}"></button>`).join("");
     $("cores").addEventListener("click", (e) => { const b = e.target.closest("[data-col]"); if (!b) return; state.nickColor = b.dataset.col; $("cores").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); save(); renderProfileCard(); });
@@ -317,27 +322,28 @@
       $("nMsg").className = `fmsg ${ok ? "ok" : "bad"}`; $("nMsg").textContent = ok ? "Identidade salva!" : "Use de 3 a 16 letras, números ou _.";
       if (ok) { state.nick = v; save(); updateHUD(); renderProfileCard(); reward("identidade", 15, "Identidade criada"); }
     });
-    $("cardDownload").addEventListener("click", () => shareHeroCard(true));
-    $("cardShare").addEventListener("click", () => shareHeroCard(false));
+    $("cardDownload")?.addEventListener("click", () => shareHeroCard(true));
+    $("cardShare")?.addEventListener("click", () => shareHeroCard(false));
     setHero(state.hero);
   }
 
   /* ---------- BUSCA ---------- */
   function setupSearch() {
     const modal = $("searchModal"), input = $("siteSearch"), out = $("searchResults");
+    if (!modal || !input || !out) return;
     const toggle = (open) => { modal.hidden = !open; if (open) setTimeout(() => input.focus(), 40); };
-    $("openSearch").addEventListener("click", () => toggle(true));
-    $("closeSearch").addEventListener("click", () => toggle(false));
+    $("openSearch")?.addEventListener("click", () => toggle(true));
+    $("closeSearch")?.addEventListener("click", () => toggle(false));
     modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("a")) toggle(false); });
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); toggle(modal.hidden); }
       if (e.key === "Escape" && !modal.hidden) toggle(false);
     });
-    const plain = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     input.addEventListener("input", () => {
       const q = plain(input.value.trim());
       const index = [
-        ...allNews().map((n) => [n.titulo, `Notícia · ${n.categoria}${n.url ? ` · ${n.fonte}` : ""}`, n.url || `#/noticias/${n.slug}`]),
+        ...allNews().map((n) => [n.titulo, `Notícia · ${n.categoria}${n.url ? ` · ${n.fonte}` : ""}`, n.url || `#/noticias/${esc(n.slug)}`]),
         ...(C.opinioes || []).map((n) => [n.titulo, "Opinião do Luizera", `#/opiniao/${n.slug}`]),
         ...(C.lancamentos || []).map((x) => [x.titulo, `${x.tipo} · ${fmtDate(x.inicio)}`, x.tipo === "Filme" ? "#/filmes" : "#/lancamentos"]),
         ...[...document.querySelectorAll("#nav [data-go]")].map((b) => [b.textContent.trim(), "Página do site", `#/${b.dataset.go}`]),
@@ -351,11 +357,11 @@
   function renderLinks() {
     const names = { instagram: "Instagram", discord: "Discord", youtube: "YouTube", tiktok: "TikTok" };
     const links = Object.entries(C.redes || {}).filter(([k, v]) => names[k] && /^https:\/\//.test(v));
-    $("social").innerHTML = links.map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${names[k]}</a>`).join("") || "<span>Redes sociais em breve</span>";
-    if (C.contato) $("social").insertAdjacentHTML("beforeend", `<a href="mailto:${esc(C.contato)}">Contato</a>`);
+    if ($("social")) $("social").innerHTML = links.map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${names[k]}</a>`).join("") || "<span>Redes sociais em breve</span>";
+    if (C.contato && $("social")) $("social").insertAdjacentHTML("beforeend", `<a href="mailto:${esc(C.contato)}">Contato</a>`);
     const frame = (url, title, h) => (/^https:\/\/(open\.spotify\.com\/embed|www\.youtube(-nocookie)?\.com\/embed)\//.test(url || "") ? `<div class="card pad"><h3>${title}</h3><iframe src="${esc(url)}" title="${title}" width="100%" height="${h}" style="border:0;border-radius:12px;margin-top:8px" loading="lazy" allow="encrypted-media; fullscreen; picture-in-picture"></iframe></div>` : "");
-    $("media").innerHTML = frame(C.podcastSpotify, "Podcast", 152) + frame(C.playlistYouTube, "Playlist", 220) || empty("cometa", "Podcast e vídeos da Órbita", "Nosso canal de áudio e vídeo está a caminho.");
-    $("mascots").innerHTML = (C.mascotes || []).map((m) => `<article class="card pad mascot tilt"><canvas data-mascote="${esc(m.id)}" width="220" height="170" role="img" aria-label="${esc(m.nome)}"></canvas><h3>${esc(m.nome)}</h3><p class="muted">${esc(m.historia)}</p><span class="tag">${m.nivel > 1 ? `A partir de ${m.nivel} XP` : "Desde o início"}</span></article>`).join("");
+    if ($("media")) $("media").innerHTML = frame(C.podcastSpotify, "Podcast", 152) + frame(C.playlistYouTube, "Playlist", 220) || empty("cometa", "Podcast e vídeos da Órbita", "Nosso canal de áudio e vídeo está a caminho.");
+    if ($("mascots")) $("mascots").innerHTML = (C.mascotes || []).map((m) => `<article class="card pad mascot tilt"><canvas data-mascote="${esc(m.id)}" width="220" height="170" role="img" aria-label="${esc(m.nome)}"></canvas><h3>${esc(m.nome)}</h3><p class="muted">${esc(m.historia)}</p><span class="tag">${m.nivel > 1 ? `A partir de ${m.nivel} XP` : "Desde o início"}</span></article>`).join("");
     paintMascots();
   }
 
@@ -367,7 +373,7 @@
     const changed = tab !== current; current = tab;
     document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("on", s.id === tab));
     document.querySelectorAll("nav button[data-go]").forEach((b) => (b.dataset.go === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-    $("nav").classList.remove("open"); $("menu").setAttribute("aria-expanded", "false");
+    $("nav")?.classList.remove("open"); $("menu")?.setAttribute("aria-expanded", "false");
     document.title = tab === "inicio" ? TITLES.inicio : `${TITLES[tab]} — Órbita Geek`;
     if (tab === "noticias" || tab === "opiniao") renderArticle(tab, slug);
     if (tab === "minha-colecao") renderCollection();
@@ -379,7 +385,7 @@
     const h = location.hash;
     const member = h.match(/^#\/?membro\/([A-Za-z0-9_]{3,16})$/);
     if (member) { show("comunidade"); document.dispatchEvent(new CustomEvent("og:member", { detail: member[1] })); return; }
-    if (h && !h.startsWith("#/")) { if (!current) show("inicio"); return; } // não mexe nos links de login/recuperação
+    if (h && !h.startsWith("#/")) { if (!current) show("inicio"); return; }
     const [tab, slug] = h.slice(2).split("/");
     show(tab || "inicio", slug && /^[a-z0-9-]+$/i.test(slug) ? slug : "");
   }
@@ -409,7 +415,7 @@
       } else if ((el = t("[data-unwatch]"))) { state.watchlist.splice(+el.dataset.unwatch, 1); save(); renderCollection(); renderFilms(); }
       else if ((el = t("[data-delbuild]"))) { state.builds.splice(+el.dataset.delbuild, 1); save(); renderCollection(); }
     });
-    $("menu").addEventListener("click", () => $("menu").setAttribute("aria-expanded", String($("nav").classList.toggle("open"))));
+    $("menu")?.addEventListener("click", () => $("menu").setAttribute("aria-expanded", String($("nav").classList.toggle("open"))));
     document.querySelectorAll(".faq button").forEach((b) => b.addEventListener("click", () => {
       const open = b.getAttribute("aria-expanded") === "true";
       b.setAttribute("aria-expanded", String(!open)); b.nextElementSibling.hidden = open;

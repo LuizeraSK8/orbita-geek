@@ -123,7 +123,7 @@ window.OG_CONTEUDO = {
     { id: "foguete", nome: "Joyfoguete", nivel: 1, historia: "Um controle que ganhou propulsão própria. Leva os recrutas na primeira volta pela Órbita." },
     { id: "vigia", nome: "Vigia", nivel: 150, historia: "Passa a noite nos telhados e avisa quando um lançamento está chegando." },
     { id: "cometa", nome: "Nova Cometa", nivel: 350, historia: "A mais rápida da equipe. Sempre chega primeiro à sessão de estreia." },
-    { id="propulsor", nome: "Pino-7", nivel: 700, historia: "Robô de oficina que monta PCs e nunca erra o socket." },
+    { id: "propulsor", nome: "Pino-7", nivel: 700, historia: "Robô de oficina que monta PCs e nunca erra o socket." },
     { id: "arcana", nome: "Íris Arcana", nivel: 1200, historia: "Guardiã das teorias. Enxerga a pista escondida em cada trailer." },
   ],
 };
