@@ -95,6 +95,70 @@ window.OG_CONTEUDO = {
         "Além das estreias de dezembro nos PCs e consoles, o The Game Awards 2026 acontece no dia 10 de dezembro às 21h30 (horário de Brasília).",
         "É o momento de acompanhar os vencedores do ano, trailers inéditos e o que promete dominar os próximos meses no PC e nos consoles."
       ]
+    },
+    {
+      slug: "gta-6-atualizacao-ps5-xbox-e-expansoes-laterais",
+      titulo: "GTA 6 recebe grande atualização nos consoles e mira expansões mais rápidas",
+      resumo: "Patch corrige bugs de campanha, troca de personagens e visuais, enquanto rumores apontam foco em expansões laterais.",
+      categoria: "Games",
+      data: "2026-12-01",
+      autor: "Luizera",
+      imagem: "./og-imagem.jpg",
+      credito: "Órbita Geek",
+      fonte: "Veja / Pure Xbox",
+      fonteUrl: "https://veja.abril.com.br/tecnologia/saiba-o-que-muda-em-gta-6-apos-grande-atualizacao-para-o-ps5-e-xbox-series/",
+      texto: [
+        "GTA 6 recebeu atualização relevante no PS5 e Xbox Series X|S, corrigindo travamentos na troca de personagens, missões e falhas visuais como reflexos e pop-in de objetos.",
+        "Nos bastidores, relatórios apontam que a base técnica do jogo foi pensada para permitir expansões single-player mais ágeis no futuro."
+      ]
+    },
+    {
+      slug: "nvidia-dlss-5-rtx-50-e-cronograma-arquitetura-rubin",
+      titulo: "DLSS 5 avança na série RTX 50 enquanto vazamentos citam arquitetura Rubin",
+      resumo: "Novo modelo do DLSS promete maior eficiência e menor uso de VRAM nas RTX 50, ao mesmo tempo que surgem rumores sobre a linha RTX 60.",
+      categoria: "Tecnologia",
+      data: "2026-12-01",
+      autor: "Luizera",
+      imagem: "./og-imagem.jpg",
+      credito: "Órbita Geek",
+      fonte: "Shattered / Última Ficha",
+      fonteUrl: "https://shattered.io/dlss-5-supported-cards-rtx-5090-vs-rtx-4090-2x-faster-model-dec-1/",
+      texto: [
+        "O DLSS 5 segue focado inicialmente nas placas GeForce RTX 50, trazendo ganhos de eficiência e redução de consumo de VRAM em jogos compatíveis.",
+        "Para quem acompanha hardware e otimização no PC, também circulam informações sobre o cronograma da arquitetura Rubin para a próxima geração."
+      ]
+    },
+    {
+      slug: "arc-raiders-pve-permanente-e-salto-de-hardware-no-pc",
+      titulo: "ARC Raiders ganha modo PvE permanente e o radar do salto de hardware no PC",
+      resumo: "Comunidade celebra alternativa PvE em ARC Raiders, enquanto o mercado de PC acompanha exigências maiores de VRAM, RAM e SSD.",
+      categoria: "Games",
+      data: "2026-12-01",
+      autor: "Luizera",
+      imagem: "./og-imagem.jpg",
+      credito: "Órbita Geek",
+      fonte: "Push Square / Terabyte",
+      fonteUrl: "https://www.pushsquare.com/news/2026/12",
+      texto: [
+        "ARC Raiders confirmou a chegada de opção PvE permanente após testes bem recebidos pelos jogadores que buscavam menos confronto direto PvPvE.",
+        "Enquanto isso, o cenário de PC reforça que placas com mais VRAM, 16 GB+ de RAM e SSD rápido fazem diferença real nos títulos mais recentes."
+      ]
+    },
+    {
+      slug: "estreias-de-dezembro-no-cinema-e-streaming",
+      titulo: "Cinema e streaming fecham o ano com blockbusters e estreias aguardadas",
+      resumo: "Além de Vingadores e Duna nos cinemas, dezembro traz séries e novidades para maratonar até a virada do ano.",
+      categoria: "Séries",
+      data: "2026-12-01",
+      autor: "Luizera",
+      imagem: "./og-imagem.jpg",
+      credito: "Órbita Geek",
+      fonte: "Blex Media",
+      fonteUrl: "https://blexmedia.com/december-2026-watchlist-whats-premiering-before-the-year-ends/",
+      texto: [
+        "Dezembro reúne grandes estreias tanto nas salas de cinema quanto nos serviços de streaming e TV.",
+        "Vale separar os títulos para acompanhar entre as sessões de live e os debates da comunidade."
+      ]
     }
   ],
 
