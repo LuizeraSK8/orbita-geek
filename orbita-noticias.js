@@ -19,19 +19,46 @@
       .replace(/\s+/g, " ")
       .trim();
 
+  const normalizarChave = (texto = "") =>
+    limparTexto(texto)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  function deduplicarNoticias(lista) {
+    const vistos = new Set();
+    const unicos = [];
+
+    for (const item of lista || []) {
+      if (!item || !item.titulo) continue;
+      const chaveUrl = normalizarChave(item.url || "");
+      const chaveTitulo = normalizarChave(item.titulo);
+      const chave = chaveUrl || chaveTitulo;
+      if (!chave || vistos.has(chave)) continue;
+      vistos.add(chave);
+      unicos.push(item);
+    }
+
+    return unicos;
+  }
+
   function normalizarSupabase(rows) {
     return (rows || [])
       .filter((n) => isHttps(n.image) && isHttps(n.link) && n.title)
-      .map((n) => ({
-        slug: `auto-${Number(n.id) || Math.random().toString(36).slice(2, 8)}`,
-        titulo: String(n.title).trim(),
-        resumo: limparTexto(n.summary || ""),
-        categoria: n.category || "Notícias",
-        data: n.published_at || new Date().toISOString(),
-        imagem: n.image.trim(),
-        fonte: n.source || "Supabase",
-        url: n.link.trim()
-      }));
+      .map((n, idx) => {
+        const idNum = Number(n.id);
+        const sufixo = idNum || normalizarChave(n.link || n.title).slice(0, 12) || idx;
+        return {
+          slug: `auto-${sufixo}`,
+          titulo: String(n.title).trim(),
+          resumo: limparTexto(n.summary || ""),
+          categoria: n.category || "Notícias",
+          data: n.published_at || new Date().toISOString(),
+          imagem: n.image.trim(),
+          fonte: n.source || "Supabase",
+          url: n.link.trim()
+        };
+      });
   }
 
   async function buscarDoSupabase() {
@@ -63,11 +90,13 @@
                 (isHttps(item.thumbnail) && item.thumbnail) ||
                 "./og-imagem.jpg";
               const link = item.link || "";
-              if (!item.title || (!isHttps(link) && !link.startsWith("/"))) return null;
+              const tituloLimpo = limparTexto(item.title);
+              if (!tituloLimpo || (!isHttps(link) && !link.startsWith("/"))) return null;
 
+              const baseId = normalizarChave(link || tituloLimpo).replace(/[^a-z0-9]+/g, "-").slice(0, 24);
               return {
-                slug: `rss-${feed.fonte.toLowerCase().replace(/\W+/g, "-")}-${idx}-${Date.now().toString(36)}`,
-                titulo: limparTexto(item.title),
+                slug: `rss-${feed.fonte.toLowerCase().replace(/\W+/g, "-")}-${baseId || idx}`,
+                titulo: tituloLimpo,
                 resumo: limparTexto(item.description || "").slice(0, 180),
                 categoria: feed.categoria,
                 data: item.pubDate || new Date().toISOString(),
@@ -105,8 +134,9 @@
         itens = await buscarFeedsRSS();
       }
 
+      const limpos = deduplicarNoticias(itens);
       ultima = Date.now();
-      window.OG.setAutoNews(itens);
+      window.OG.setAutoNews(limpos);
     } catch (e) {
       console.warn("Notícias automáticas indisponíveis:", e.message || e);
     } finally {
