@@ -1,8 +1,8 @@
-/* Órbita Geek — Painel de Moderador / Admin via Supabase (sem duplicação com o renderizador nativo) */
+/* Órbita Geek — Painel de Moderador / Admin via Supabase (sem duplicação e com persistência pós-F5) */
 (() => {
   const $ = (id) => document.getElementById(id);
-  const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v1";
-  const CACHE_CAL_KEY = "og_mod_lancamentos_cache_v1";
+  const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v2";
+  const CACHE_CAL_KEY = "og_mod_lancamentos_cache_v2";
 
   const slugify = (s) =>
     String(s || "")
@@ -12,6 +12,14 @@
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 80) || `item-${Date.now()}`;
+
+  const normKey = (v) =>
+    String(v || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
 
   const escapeHtml = (v) =>
     String(v ?? "")
@@ -44,11 +52,28 @@
     } catch (_) {}
   }
 
+  function dedupeItems(items) {
+    if (!Array.isArray(items)) return [];
+    const seenSlugs = new Set();
+    const seenTitles = new Set();
+    const out = [];
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const slug = normKey(item.slug);
+      const title = normKey(item.titulo);
+      if ((slug && seenSlugs.has(slug)) || (title && seenTitles.has(title))) continue;
+      if (slug) seenSlugs.add(slug);
+      if (title) seenTitles.add(title);
+      out.push(item);
+    }
+    return out;
+  }
+
   let currentUser = null;
   let isMod = false;
   let dbCalendarItems = readCache(CACHE_CAL_KEY);
-  let dbNewsItems = readCache(CACHE_NEWS_KEY);
-  let reapplyingNews = false;
+  let dbNewsItems = dedupeItems(readCache(CACHE_NEWS_KEY));
+  let applyingNow = false;
 
   async function inspectUserFromSupabase(sb, fallbackUser) {
     let user = fallbackUser || null;
@@ -62,7 +87,7 @@
   }
 
   async function checkModRole(user) {
-    if (!user) return { ok: false, reason: "Sem utilizador autenticado." };
+    if (!user) return { ok: false, reason: "Sem usuário autenticado." };
     const sb = getSupabase();
     if (!sb) return { ok: false, reason: "Cliente Supabase não encontrado na janela." };
 
@@ -127,6 +152,22 @@
     return tipo.includes("filme") || tipo.includes("cinema") || tipo.includes("movie");
   }
 
+  function dedupeContainerCards(container) {
+    if (!container) return;
+    const seen = new Set();
+    const cards = Array.from(container.querySelectorAll("article.ncard, article.film, .post"));
+    for (const card of cards) {
+      const titleEl = card.querySelector("h3, h4");
+      const key = normKey(titleEl ? titleEl.textContent : card.textContent);
+      if (!key) continue;
+      if (seen.has(key)) {
+        card.remove();
+      } else {
+        seen.add(key);
+      }
+    }
+  }
+
   function renderRemoteFilmsIntoTab() {
     const grid = $("films");
     if (!grid) return;
@@ -147,8 +188,8 @@
     const combined = [...fromCalendar, ...fromNews];
     const seen = new Set();
     const unique = combined.filter((item) => {
-      const key = `${String(item.titulo || "").toLowerCase()}|${String(item.inicio || "")}`;
-      if (seen.has(key)) return false;
+      const key = `${normKey(item.titulo)}|${normKey(item.inicio)}`;
+      if (!item.titulo || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -180,6 +221,8 @@
       `;
       grid.prepend(card);
     });
+
+    dedupeContainerCards(grid);
   }
 
   function hasNativeRenderer() {
@@ -197,13 +240,13 @@
     if (newsGrid) {
       newsGrid.querySelectorAll('[data-og-mod-news="1"]').forEach((el) => el.remove());
       const existingTitles = new Set(
-        Array.from(newsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
+        Array.from(newsGrid.querySelectorAll("h3")).map((el) => normKey(el.textContent))
       );
 
       [...dbNewsItems].reverse().forEach((n, idx) => {
-        const titleNorm = String(n.titulo || "").trim().toLowerCase();
-        if (!titleNorm || existingTitles.has(titleNorm)) return;
-        existingTitles.add(titleNorm);
+        const titleKey = normKey(n.titulo);
+        if (!titleKey || existingTitles.has(titleKey)) return;
+        existingTitles.add(titleKey);
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -238,13 +281,13 @@
     if (homeNewsGrid) {
       homeNewsGrid.querySelectorAll('[data-og-mod-homenews="1"]').forEach((el) => el.remove());
       const existingHomeTitles = new Set(
-        Array.from(homeNewsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
+        Array.from(homeNewsGrid.querySelectorAll("h3")).map((el) => normKey(el.textContent))
       );
 
       dbNewsItems.slice(0, 3).reverse().forEach((n, idx) => {
-        const titleNorm = String(n.titulo || "").trim().toLowerCase();
-        if (!titleNorm || existingHomeTitles.has(titleNorm)) return;
-        existingHomeTitles.add(titleNorm);
+        const titleKey = normKey(n.titulo);
+        if (!titleKey || existingHomeTitles.has(titleKey)) return;
+        existingHomeTitles.add(titleKey);
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -269,15 +312,19 @@
   }
 
   function applyNewsEverywhere() {
-    if (reapplyingNews) return;
-    reapplyingNews = true;
+    if (applyingNow) return;
+    applyingNow = true;
     try {
+      dbNewsItems = dedupeItems(dbNewsItems);
+
       if (window.OG_CONTEUDO && Array.isArray(window.OG_CONTEUDO.noticias)) {
-        const slugs = new Set(dbNewsItems.map((n) => n?.slug).filter(Boolean));
-        const titles = new Set(dbNewsItems.map((n) => String(n?.titulo || "").toLowerCase()).filter(Boolean));
-        const base = window.OG_CONTEUDO.noticias.filter(
-          (n) => n && !slugs.has(n.slug) && !titles.has(String(n.titulo || "").toLowerCase())
-        );
+        const dbSlugs = new Set(dbNewsItems.map((n) => normKey(n?.slug)).filter(Boolean));
+        const dbTitles = new Set(dbNewsItems.map((n) => normKey(n?.titulo)).filter(Boolean));
+        const base = dedupeItems(window.OG_CONTEUDO.noticias).filter((n) => {
+          const s = normKey(n?.slug);
+          const t = normKey(n?.titulo);
+          return (s ? !dbSlugs.has(s) : true) && (t ? !dbTitles.has(t) : true);
+        });
         window.OG_CONTEUDO.noticias = [...dbNewsItems, ...base];
       }
 
@@ -286,10 +333,12 @@
       }
 
       injectNewsFallbackCards();
+      dedupeContainerCards($("news"));
+      dedupeContainerCards($("homeNews"));
       renderRemoteFilmsIntoTab();
       renderManageLists();
     } finally {
-      reapplyingNews = false;
+      applyingNow = false;
     }
   }
 
@@ -342,8 +391,8 @@
     dbCalendarItems = Array.isArray(items) ? items : [];
     writeCache(CACHE_CAL_KEY, dbCalendarItems);
     const base = Array.isArray(window.OG_CONTEUDO?.lancamentos) ? window.OG_CONTEUDO.lancamentos : [];
-    const dbIds = new Set(dbCalendarItems.map((i) => i?.id).filter(Boolean));
-    const filteredBase = base.filter((i) => i && !dbIds.has(i.id));
+    const dbIds = new Set(dbCalendarItems.map((i) => normKey(i?.id)).filter(Boolean));
+    const filteredBase = base.filter((i) => i && !dbIds.has(normKey(i.id)));
     if (window.OG_CONTEUDO) {
       window.OG_CONTEUDO.lancamentos = [...filteredBase, ...dbCalendarItems];
     }
@@ -376,18 +425,20 @@
         .order("data", { ascending: false })
         .limit(50);
       if (!error && Array.isArray(data)) {
-        dbNewsItems = data;
+        dbNewsItems = dedupeItems(data);
         writeCache(CACHE_NEWS_KEY, dbNewsItems);
         applyNewsEverywhere();
-        document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: data } }));
+        document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: dbNewsItems } }));
       }
     } catch (_) {}
   }
 
   function setupNewsWatchers() {
-    [900, 2500, 5000].forEach((delay) => {
+    [1000, 2600, 5200].forEach((delay) => {
       setTimeout(() => {
         if (dbNewsItems.length) applyNewsEverywhere();
+        dedupeContainerCards($("news"));
+        dedupeContainerCards($("homeNews"));
       }, delay);
     });
 
@@ -395,7 +446,9 @@
       if (e.target.closest('[data-go="noticias"], [data-go="inicio"], #nfil button')) {
         setTimeout(() => {
           if (dbNewsItems.length) applyNewsEverywhere();
-        }, 80);
+          dedupeContainerCards($("news"));
+          dedupeContainerCards($("homeNews"));
+        }, 90);
       }
     });
   }
@@ -421,7 +474,7 @@
         </div>
 
         <div id="ogModLoginBox">
-          <p class="muted" style="margin-bottom:12px">Entre com a sua conta de moderador cadastrada no Supabase para liberar a publicação.</p>
+          <p class="muted" style="margin-bottom:12px">Entre com sua conta de moderador cadastrada no Supabase para liberar a publicação.</p>
           <form id="ogModLoginForm" style="display:grid;gap:10px">
             <input type="email" id="ogModEmail" placeholder="E-mail de moderador" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
             <input type="password" id="ogModPass" placeholder="Senha" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
@@ -522,7 +575,7 @@
     if ($("ogPubData")) $("ogPubData").value = today;
 
     $("ogModRefreshLists")?.addEventListener("click", async () => {
-      if ($("ogDelStatus")) $("ogDelStatus").textContent = "A atualizar listas...";
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = "Atualizando listas...";
       await loadRemoteNews();
       await loadRemoteCalendar();
       if ($("ogDelStatus")) $("ogDelStatus").textContent = "Listas atualizadas.";
@@ -542,11 +595,11 @@
       if (!sb) return;
 
       const title = (delNewsBtn || delCalBtn).getAttribute("data-del-title") || "este item";
-      if (!window.confirm(`Tem a certeza de que pretende excluir "${title}"?`)) return;
+      if (!window.confirm(`Tem certeza que deseja excluir "${title}"?`)) return;
 
       const btn = delNewsBtn || delCalBtn;
       btn.disabled = true;
-      if ($("ogDelStatus")) $("ogDelStatus").textContent = `A excluir "${title}"...`;
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = `Excluindo "${title}"...`;
 
       try {
         if (delNewsBtn) {
@@ -573,7 +626,7 @@
         if ($("ogDelStatus")) $("ogDelStatus").textContent = `"${title}" excluído com sucesso!`;
       } catch (err) {
         if ($("ogDelStatus")) {
-          $("ogDelStatus").textContent = `Erro ao excluir: ${err.message || err}. Verifique se a política DELETE no Supabase está ativa.`;
+          $("ogDelStatus").textContent = `Erro ao excluir: ${err.message || err}. Verifique se a política DELETE no Supabase está liberada.`;
         }
       } finally {
         btn.disabled = false;
@@ -601,7 +654,7 @@
       }
       const email = $("ogModEmail").value.trim();
       const password = $("ogModPass").value;
-      if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "A entrar...";
+      if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "Entrando...";
 
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
@@ -639,7 +692,7 @@
       if (!titulo || !resumo) return;
 
       if ($("ogPubSubmit")) $("ogPubSubmit").disabled = true;
-      if ($("ogPubStatus")) $("ogPubStatus").textContent = "A publicar no Supabase...";
+      if ($("ogPubStatus")) $("ogPubStatus").textContent = "Publicando no Supabase...";
 
       try {
         if (destino === "noticia") {
@@ -666,12 +719,12 @@
           const { error } = await sb.from("auto_news").insert(payload);
           if (error) throw error;
 
-          dbNewsItems = [payload, ...dbNewsItems];
+          dbNewsItems = dedupeItems([payload, ...dbNewsItems]);
           writeCache(CACHE_NEWS_KEY, dbNewsItems);
           applyNewsEverywhere();
           await loadRemoteNews();
 
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada e guardada com sucesso!";
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada e salva com sucesso!";
         } else {
           const id = `${slugify(titulo)}-${Date.now().toString(36).slice(-4)}`;
           const payload = {
@@ -692,7 +745,7 @@
           mergeCalendar(dbCalendarItems);
           await loadRemoteCalendar();
 
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado e guardado com sucesso!";
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado e salvo com sucesso!";
         }
 
         $("ogModPublishForm").reset();
@@ -761,7 +814,7 @@
     if (editorBox) editorBox.style.display = "block";
     if (logoutBtn) logoutBtn.style.display = "inline-flex";
     if ($("ogModUserInfo")) {
-      $("ogModUserInfo").textContent = `Com sessão iniciada como moderador: ${currentUser.email}`;
+      $("ogModUserInfo").textContent = `Logado como moderador: ${currentUser.email}`;
     }
     renderManageLists();
   }
