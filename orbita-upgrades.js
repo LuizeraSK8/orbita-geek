@@ -1,4 +1,3 @@
-JavaScript
 /* Órbita Geek — núcleo do portal: rotas, conteúdo, calendário, XP, missões, perfil e busca */
 (() => {
   const C = window.OG_CONTEUDO || {};
@@ -128,26 +127,9 @@ JavaScript
   /* ---------- NOTÍCIAS E OPINIÃO (cada matéria tem link próprio; fallback automático sem imagem) ---------- */
   const CATS = ["Todas", "Games", "Cinema", "Séries", "HQs & Mangás", "Tecnologia"];
   const byDate = (list) => [...(list || [])].sort((a, b) => when(b.data) - when(a.data));
-  const normKey = (v = "") => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-  function dedupeNews(list) {
-    const seen = new Set();
-    const out = [];
-    for (const item of list || []) {
-      if (!item || !item.titulo) continue;
-      const kUrl = normKey(item.url || item.fonteUrl || "");
-      const kTitle = normKey(item.titulo);
-      const kSlug = normKey(item.slug || "");
-      if ((kUrl && seen.has(`u:${kUrl}`)) || (kTitle && seen.has(`t:${kTitle}`)) || (kSlug && seen.has(`s:${kSlug}`))) continue;
-      if (kUrl) seen.add(`u:${kUrl}`);
-      if (kTitle) seen.add(`t:${kTitle}`);
-      if (kSlug) seen.add(`s:${kSlug}`);
-      out.push(item);
-    }
-    return out;
-  }
   let autoNews = [];
   const brokenImages = new Set();
-  const allNews = () => byDate(dedupeNews([...autoNews, ...(C.noticias || [])]));
+  const allNews = () => byDate([...(C.noticias || []), ...autoNews]);
   const hasValidImg = (n) => Boolean(n.imagem && !brokenImages.has(n.imagem));
   const newsHref = (n) => (n.url ? safeUrl(n.url) : `#/noticias/${esc(n.slug)}`);
   const outside = (url) => (url ? ' target="_blank" rel="noopener noreferrer"' : "");
@@ -161,7 +143,7 @@ JavaScript
     brokenImages.add(src); clearTimeout(redraw); redraw = setTimeout(renderNews, 150);
   }, true);
   function setAutoNews(list) {
-    autoNews = dedupeNews(Array.isArray(list) ? list : []);
+    autoNews = Array.isArray(list) ? list : [];
     renderNews();
     const note = $("newsStatus");
     if (note) note.textContent = autoNews.length ? `Atualização automática ligada · última notícia ${ago(autoNews[0].data)}. Cada card automático abre a matéria no site de origem.` : "";
