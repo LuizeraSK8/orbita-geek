@@ -11,6 +11,52 @@
   const empty = (mascot, title, text) => `<div class="soon card pad"><canvas data-mascote="${mascot}" width="220" height="170" aria-hidden="true"></canvas><span class="tag">Em breve</span><h3>${title}</h3><p class="muted">${text}</p></div>`;
   const paintMascots = (root = document) => root.querySelectorAll("canvas[data-mascote]").forEach((c) => window.OG_MASCOTES?.draw(c, c.dataset.mascote));
 
+  const normKey = (s = "") =>
+    String(s)
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const normUrlKey = (raw = "") => {
+    const v = String(raw || "").trim();
+    if (!v) return "";
+    try {
+      const u = new URL(v, location.origin);
+      u.hash = "";
+      return `${u.origin}${u.pathname}`.replace(/\/+$/, "").toLowerCase();
+    } catch (_) {
+      return normKey(v);
+    }
+  };
+
+  function uniqueNews(list) {
+    const seenUrl = new Set();
+    const seenTitle = new Set();
+    const seenSlug = new Set();
+    const out = [];
+
+    for (const item of list || []) {
+      if (!item || !item.titulo) continue;
+      const uKey = normUrlKey(item.url || item.fonteUrl || "");
+      const tKey = normKey(item.titulo);
+      const sKey = normKey(item.slug || "");
+
+      if ((uKey && seenUrl.has(uKey)) || (tKey && seenTitle.has(tKey)) || (sKey && seenSlug.has(sKey))) {
+        continue;
+      }
+
+      if (uKey) seenUrl.add(uKey);
+      if (tKey) seenTitle.add(tKey);
+      if (sKey) seenSlug.add(sKey);
+      out.push(item);
+    }
+
+    return out;
+  }
+
   // remove restos das versões com dados de exemplo
   ["orbita_news_cache_v1", "orbita_msgs", "orbita_posts", "orbita_reviews_v1"].forEach((k) => localStorage.removeItem(k));
 
@@ -129,7 +175,7 @@
   const byDate = (list) => [...(list || [])].sort((a, b) => when(b.data) - when(a.data));
   let autoNews = [];
   const brokenImages = new Set();
-  const allNews = () => byDate([...(C.noticias || []), ...autoNews]);
+  const allNews = () => byDate(uniqueNews([...autoNews, ...(C.noticias || [])]));
   const hasValidImg = (n) => Boolean(n.imagem && !brokenImages.has(n.imagem));
   const newsHref = (n) => (n.url ? safeUrl(n.url) : `#/noticias/${esc(n.slug)}`);
   const outside = (url) => (url ? ' target="_blank" rel="noopener noreferrer"' : "");
@@ -143,7 +189,7 @@
     brokenImages.add(src); clearTimeout(redraw); redraw = setTimeout(renderNews, 150);
   }, true);
   function setAutoNews(list) {
-    autoNews = Array.isArray(list) ? list : [];
+    autoNews = Array.isArray(list) ? uniqueNews(list) : [];
     renderNews();
     const note = $("newsStatus");
     if (note) note.textContent = autoNews.length ? `Atualização automática ligada · última notícia ${ago(autoNews[0].data)}. Cada card automático abre a matéria no site de origem.` : "";
@@ -191,7 +237,7 @@
     if ($("news")) $("news").innerHTML = list.length
       ? list.slice(0, shown).map((n, i) => card(n, "noticias", i)).join("") + (list.length > shown ? `<button type="button" class="btn s" id="moreNews">Carregar mais</button>` : "")
       : empty("vigia", "A redação está se preparando", all.length ? "Ainda não há matérias nesta categoria." : "As primeiras notícias da Órbita chegam em breve.");
-    const ops = byDate(C.opinioes);
+    const ops = byDate(uniqueNews(C.opinioes));
     const opEmpty = empty("arcana", "Opinião do Luizera", "Críticas e recomendações assinadas estreiam em breve.");
     if ($("opinions")) $("opinions").innerHTML = ops.length ? ops.map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
     if ($("homeOpinion")) $("homeOpinion").innerHTML = ops.length ? ops.slice(0, 2).map((o, i) => card(o, "opiniao", i)).join("") : opEmpty;
