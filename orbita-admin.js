@@ -1,6 +1,9 @@
-/* Órbita Geek — Painel de Moderador / Admin via Supabase */
+/* Órbita Geek — Painel de Moderador / Admin via Supabase (com persistência reforçada pós-F5) */
 (() => {
   const $ = (id) => document.getElementById(id);
+  const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v1";
+  const CACHE_CAL_KEY = "og_mod_lancamentos_cache_v1";
+
   const slugify = (s) =>
     String(s || "")
       .normalize("NFD")
@@ -25,10 +28,27 @@
     window.supabase ||
     null;
 
+  function readCache(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writeCache(key, items) {
+    try {
+      localStorage.setItem(key, JSON.stringify(Array.isArray(items) ? items : []));
+    } catch (_) {}
+  }
+
   let currentUser = null;
   let isMod = false;
-  let dbCalendarItems = [];
-  let dbNewsItems = [];
+  let dbCalendarItems = readCache(CACHE_CAL_KEY);
+  let dbNewsItems = readCache(CACHE_NEWS_KEY);
+  let reapplyingNews = false;
 
   async function inspectUserFromSupabase(sb, fallbackUser) {
     let user = fallbackUser || null;
@@ -162,6 +182,107 @@
     });
   }
 
+  function injectNewsFallbackCards() {
+    if (!Array.isArray(dbNewsItems) || !dbNewsItems.length) return;
+
+    const newsGrid = $("news");
+    if (newsGrid) {
+      newsGrid.querySelectorAll('[data-og-mod-news="1"]').forEach((el) => el.remove());
+      const existingTitles = new Set(
+        Array.from(newsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
+      );
+
+      [...dbNewsItems].reverse().forEach((n, idx) => {
+        const titleNorm = String(n.titulo || "").trim().toLowerCase();
+        if (!titleNorm || existingTitles.has(titleNorm)) return;
+
+        const card = document.createElement("article");
+        card.className = "ncard tilt";
+        card.dataset.ogModNews = "1";
+        const artClass = `c${idx % 5}`;
+        const imgUrl = n.imagem || "./og-imagem.jpg";
+        const sourceLabel = n.fonte || n.credito || "Órbita Geek";
+        const href = n.fonteUrl || n.url || "";
+
+        card.innerHTML = `
+          <div class="art ${artClass}">
+            <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(n.titulo)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" onerror="this.style.display='none'">
+          </div>
+          <div class="pad">
+            <span class="tag">${escapeHtml(n.categoria || "Notícia")}</span>
+            <h3>${escapeHtml(n.titulo)}</h3>
+            <p>${escapeHtml(n.resumo || "")}</p>
+            <span class="nsource">${escapeHtml(sourceLabel)} · ${escapeHtml(n.data || "")}</span>
+          </div>
+        `;
+
+        if (href) {
+          card.addEventListener("click", () => {
+            window.open(href, "_blank", "noopener,noreferrer");
+          });
+        }
+        newsGrid.prepend(card);
+      });
+    }
+
+    const homeNewsGrid = $("homeNews");
+    if (homeNewsGrid) {
+      homeNewsGrid.querySelectorAll('[data-og-mod-homenews="1"]').forEach((el) => el.remove());
+      const existingHomeTitles = new Set(
+        Array.from(homeNewsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
+      );
+
+      dbNewsItems.slice(0, 3).reverse().forEach((n, idx) => {
+        const titleNorm = String(n.titulo || "").trim().toLowerCase();
+        if (!titleNorm || existingHomeTitles.has(titleNorm)) return;
+
+        const card = document.createElement("article");
+        card.className = "ncard tilt";
+        card.dataset.ogModHomenews = "1";
+        const artClass = `c${idx % 5}`;
+        const imgUrl = n.imagem || "./og-imagem.jpg";
+
+        card.innerHTML = `
+          <div class="art ${artClass}">
+            <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(n.titulo)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0" onerror="this.style.display='none'">
+          </div>
+          <div class="pad">
+            <span class="tag">${escapeHtml(n.categoria || "Notícia")}</span>
+            <h3>${escapeHtml(n.titulo)}</h3>
+            <p>${escapeHtml(n.resumo || "")}</p>
+            <span class="nsource">Órbita Geek · ${escapeHtml(n.data || "")}</span>
+          </div>
+        `;
+        homeNewsGrid.prepend(card);
+      });
+    }
+  }
+
+  function applyNewsEverywhere() {
+    if (reapplyingNews) return;
+    reapplyingNews = true;
+    try {
+      if (window.OG_CONTEUDO && Array.isArray(window.OG_CONTEUDO.noticias)) {
+        const slugs = new Set(dbNewsItems.map((n) => n?.slug).filter(Boolean));
+        const titles = new Set(dbNewsItems.map((n) => String(n?.titulo || "").toLowerCase()).filter(Boolean));
+        const base = window.OG_CONTEUDO.noticias.filter(
+          (n) => n && !slugs.has(n.slug) && !titles.has(String(n.titulo || "").toLowerCase())
+        );
+        window.OG_CONTEUDO.noticias = [...dbNewsItems, ...base];
+      }
+
+      if (typeof window.OG?.setAutoNews === "function") {
+        window.OG.setAutoNews(dbNewsItems);
+      }
+
+      injectNewsFallbackCards();
+      renderRemoteFilmsIntoTab();
+      renderManageLists();
+    } finally {
+      reapplyingNews = false;
+    }
+  }
+
   function renderManageLists() {
     const newsListEl = $("ogModManageNews");
     const calListEl = $("ogModManageCal");
@@ -209,6 +330,7 @@
 
   function mergeCalendar(items) {
     dbCalendarItems = Array.isArray(items) ? items : [];
+    writeCache(CACHE_CAL_KEY, dbCalendarItems);
     const base = Array.isArray(window.OG_CONTEUDO?.lancamentos) ? window.OG_CONTEUDO.lancamentos : [];
     const dbIds = new Set(dbCalendarItems.map((i) => i?.id).filter(Boolean));
     const filteredBase = base.filter((i) => i && !dbIds.has(i.id));
@@ -242,17 +364,50 @@
         .from("auto_news")
         .select("*")
         .order("data", { ascending: false })
-        .limit(30);
+        .limit(50);
       if (!error && Array.isArray(data)) {
         dbNewsItems = data;
-        if (typeof window.OG?.setAutoNews === "function") {
-          window.OG.setAutoNews(data);
-        }
-        renderRemoteFilmsIntoTab();
-        renderManageLists();
+        writeCache(CACHE_NEWS_KEY, dbNewsItems);
+        applyNewsEverywhere();
         document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: data } }));
       }
     } catch (_) {}
+  }
+
+  function setupNewsWatchers() {
+    const newsGrid = $("news");
+    if (newsGrid && typeof MutationObserver !== "undefined") {
+      const obs = new MutationObserver(() => {
+        if (reapplyingNews || !dbNewsItems.length) return;
+        const hasAnyModCard = newsGrid.querySelector('[data-og-mod-news="1"]');
+        const firstTitle = dbNewsItems[0]?.titulo?.trim().toLowerCase();
+        const alreadyRendered =
+          hasAnyModCard ||
+          (firstTitle &&
+            Array.from(newsGrid.querySelectorAll("h3")).some(
+              (el) => el.textContent.trim().toLowerCase() === firstTitle
+            ));
+        if (!alreadyRendered) {
+          injectNewsFallbackCards();
+        }
+      });
+      obs.observe(newsGrid, { childList: true });
+    }
+
+    // Reaplica após o leitor de RSS terminar (evita que o RSS sobrescreva as notícias do Supabase)
+    [800, 2200, 4500].forEach((delay) => {
+      setTimeout(() => {
+        if (dbNewsItems.length) applyNewsEverywhere();
+      }, delay);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (e.target.closest('[data-go="noticias"], [data-go="inicio"], #nfil button')) {
+        setTimeout(() => {
+          if (dbNewsItems.length) applyNewsEverywhere();
+        }, 60);
+      }
+    });
   }
 
   function ensurePanelUI() {
@@ -411,6 +566,8 @@
             : sb.from("auto_news").delete().eq("titulo", title);
           const { error } = await query;
           if (error) throw error;
+          dbNewsItems = dbNewsItems.filter((item) => (slug ? item.slug !== slug : item.titulo !== title));
+          writeCache(CACHE_NEWS_KEY, dbNewsItems);
           await loadRemoteNews();
         } else if (delCalBtn) {
           const id = delCalBtn.getAttribute("data-del-cal");
@@ -419,6 +576,8 @@
             : sb.from("lancamentos").delete().eq("titulo", title);
           const { error } = await query;
           if (error) throw error;
+          dbCalendarItems = dbCalendarItems.filter((item) => (id ? item.id !== id : item.titulo !== title));
+          writeCache(CACHE_CAL_KEY, dbCalendarItems);
           await loadRemoteCalendar();
         }
         if ($("ogDelStatus")) $("ogDelStatus").textContent = `"${title}" excluído com sucesso!`;
@@ -516,8 +675,13 @@
 
           const { error } = await sb.from("auto_news").insert(payload);
           if (error) throw error;
+
+          dbNewsItems = [payload, ...dbNewsItems];
+          writeCache(CACHE_NEWS_KEY, dbNewsItems);
+          applyNewsEverywhere();
           await loadRemoteNews();
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada com sucesso!";
+
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada e salva com sucesso!";
         } else {
           const id = `${slugify(titulo)}-${Date.now().toString(36).slice(-4)}`;
           const payload = {
@@ -532,8 +696,13 @@
 
           const { error } = await sb.from("lancamentos").insert(payload);
           if (error) throw error;
+
+          dbCalendarItems = [...dbCalendarItems, payload];
+          writeCache(CACHE_CAL_KEY, dbCalendarItems);
+          mergeCalendar(dbCalendarItems);
           await loadRemoteCalendar();
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado com sucesso!";
+
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado e salvo com sucesso!";
         }
 
         $("ogModPublishForm").reset();
@@ -618,6 +787,11 @@
   document.addEventListener("DOMContentLoaded", async () => {
     ensureNavButton();
     ensurePanelUI();
+    setupNewsWatchers();
+
+    // Aplica imediatamente o espelho salvo antes mesmo de o Supabase responder
+    if (dbNewsItems.length) applyNewsEverywhere();
+    if (dbCalendarItems.length) mergeCalendar(dbCalendarItems);
 
     document.addEventListener("click", (e) => {
       const btn = e.target.closest('[data-go="mod-painel"]');
