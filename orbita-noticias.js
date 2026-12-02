@@ -10,7 +10,7 @@
   ];
 
   const RSS2JSON_BASE = "https://api.rss2json.com/v1/api.json?rss_url=";
-  const CACHE_KEY = "og_auto_news_v5";
+  const CACHE_KEY = "og_auto_news_v6";
   const CACHE_TTL = 30 * 60 * 1000;
   const MAX_ITEMS = 12;
 
@@ -91,6 +91,32 @@
     if (typeof dateInput === "number") return new Date(dateInput);
 
     const str = String(dateInput).trim();
+
+    // Se já vier formatado em pt-BR como "02 de dez" ou "01 de dezembro"
+    const ptMonthMap = {
+      jan: 0, janeiro: 0,
+      fev: 1, fevereiro: 1,
+      mar: 2, marco: 2, "março": 2,
+      abr: 3, abril: 3,
+      mai: 4, maio: 4,
+      jun: 5, junho: 5,
+      jul: 6, julho: 6,
+      ago: 7, agosto: 7,
+      set: 8, setembro: 8,
+      out: 9, outubro: 9,
+      nov: 10, novembro: 10,
+      dez: 11, dezembro: 11,
+    };
+    const ptMatch = str.toLowerCase().match(/^(\d{1,2})\s+de\s+([a-zç]+)(?:\s+de\s+(\d{4}))?$/);
+    if (ptMatch) {
+      const day = Number(ptMatch[1]);
+      const month = ptMonthMap[ptMatch[2]];
+      const year = ptMatch[3] ? Number(ptMatch[3]) : new Date().getFullYear();
+      if (typeof month === "number") {
+        return new Date(year, month, day, 12, 0, 0);
+      }
+    }
+
     // Datas ISO apenas no formato YYYY-MM-DD devem ser criadas no fuso local (não UTC!)
     const isoDayMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (isoDayMatch) {
