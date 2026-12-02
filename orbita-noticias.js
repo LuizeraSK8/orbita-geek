@@ -1,4 +1,3 @@
-JavaScript
 /* Órbita Geek — notícias automáticas: lê o Supabase (auto_news) com fallback para feeds RSS */
 (() => {
   const INTERVALO = 10 * 60 * 1000;
