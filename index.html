@@ -492,6 +492,200 @@ header .bar{padding:8px 0}
 .auth-suit[aria-pressed=true]{border-color:var(--c1);box-shadow:0 0 12px color-mix(in srgb,var(--c1) 45%,transparent);color:var(--tx)}
 @media(max-width:480px){.auth-perks{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.btn::before,.raio::before,.btn::after,.raio::after{animation:none!important;transition:none!important}}
+
+/* === Órbita Geek: Botões de navegação turbinados com identidade HQ + Traje === */
+@media (min-width: 901px) {
+  nav {
+    order: 10;
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 4px 12px;
+  }
+}
+
+nav {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 10px 4px 10px;
+  align-items: center;
+}
+
+nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--s2) 88%, #000), color-mix(in srgb, var(--s1) 94%, #000));
+  border: 1.5px solid color-mix(in srgb, var(--ln) 82%, var(--a) 18%);
+  border-radius: 11px;
+  padding: 8px 13px;
+  font-size: .84rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: #cfd6e6;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .07);
+  transition: transform .18s cubic-bezier(.2, .9, .2, 1.15), color .2s ease, border-color .2s ease, background .25s ease, box-shadow .22s ease;
+}
+
+nav button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--a2) 28%, transparent) 48%, rgba(255, 255, 255, .18) 50%, color-mix(in srgb, var(--a) 26%, transparent) 52%, transparent 78%);
+  background-size: 240% 100%;
+  background-position: 145% 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+  transition: opacity .22s ease, background-position .55s ease;
+}
+
+nav button .i {
+  width: 1.08em;
+  height: 1.08em;
+  color: color-mix(in srgb, var(--a2) 65%, var(--mu));
+  transition: transform .2s cubic-bezier(.2, .9, .2, 1.2), color .2s ease, filter .2s ease;
+}
+
+nav button:hover {
+  color: #ffffff;
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--a) 75%, var(--a2) 25%);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--s2) 72%, var(--a) 28%), var(--s1));
+  box-shadow: 4px 5px 0 rgba(0, 0, 0, .65), 0 0 18px -4px color-mix(in srgb, var(--a) 65%, transparent), inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+
+nav button:hover::before {
+  opacity: 1;
+  background-position: -45% 0;
+}
+
+nav button:hover .i {
+  color: var(--a2);
+  transform: translateY(-1px) scale(1.12) rotate(-5deg);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--a2) 55%, transparent));
+}
+
+nav button:active {
+  transform: translateY(1px) scale(.97);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, .6), 0 0 10px -3px color-mix(in srgb, var(--a) 60%, transparent);
+}
+
+nav button[aria-current=page] {
+  color: #ffffff;
+  border-color: var(--a2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--a) 78%, #12060a), color-mix(in srgb, var(--s2) 75%, var(--a) 25%));
+  box-shadow: 4px 4px 0 #05060a, 0 0 22px -3px color-mix(in srgb, var(--a) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+
+nav button[aria-current=page]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -5px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--a), var(--a2));
+  transform: skewX(-20deg);
+  box-shadow: 0 0 12px var(--a2);
+}
+
+nav button[aria-current=page] .i {
+  color: var(--a2);
+  transform: scale(1.1);
+  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--a2) 70%, transparent));
+}
+
+nav button.has-badge {
+  margin-top: 8px;
+  padding-top: 9px;
+}
+
+.nav-badge {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-3deg);
+  z-index: 3;
+  pointer-events: none;
+  font-family: var(--fd);
+  font-size: .68rem;
+  letter-spacing: .09em;
+  line-height: 1;
+  text-transform:uppercase;
+  padding: 2px 7px 1px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--a2), var(--a));
+  color: #090c14;
+  border: 1.5px solid #05060a;
+  box-shadow: 2px 2px 0 #05060a, 0 0 12px color-mix(in srgb, var(--a2) 55%, transparent);
+  animation: og-badge-float 2.2s ease-in-out infinite;
+}
+
+nav button[data-go="mod-painel"] {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--a2) 72%, var(--ln));
+  background: linear-gradient(155deg, color-mix(in srgb, var(--a2) 18%, var(--s2)), color-mix(in srgb, var(--s1) 92%, #000));
+  color: #ffe89e;
+}
+
+nav button[data-go="mod-painel"] .i {
+  color: var(--a2);
+}
+
+nav button[data-go="mod-painel"]:hover {
+  border-style: solid;
+  border-color: var(--a2);
+  color: #ffffff;
+  box-shadow: 4px 5px 0 #05060a, 0 0 20px -3px color-mix(in srgb, var(--a2) 65%, transparent);
+}
+
+nav button[data-go="mod-painel"][aria-current=page] {
+  border-style: solid;
+  border-color: var(--a2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--a2) 38%, var(--a) 62%), var(--s2));
+  color: #ffffff;
+}
+
+@media (max-width: 1100px) {
+  nav {
+    position: absolute;
+    top: 68px;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    background: var(--s1);
+    border-bottom: 1px solid var(--ln);
+    padding: 14px 10px 12px;
+    gap: 8px;
+    display: none;
+  }
+  nav.open {
+    display: flex;
+  }
+  nav button {
+    padding: 11px 14px;
+    justify-content: flex-start;
+  }
+  nav button.has-badge {
+    margin-top: 8px;
+    padding-top: 13px;
+  }
+}
+
 </style>
 <link rel="stylesheet" href="./og-hero-carousel.css?v=2">
 
@@ -890,7 +1084,7 @@ header .bar{padding:8px 0}
 <script src="./orbita-conta.js?v=3" defer></script>
 <script src="./orbita-noticias.js?v=1" defer></script>
 <script src="./orbita-raio.js?v=2" defer></script>
-<script src="./orbita-admin.js?v=2" defer></script>
+<script src="./orbita-admin.js?v=3" defer></script>
 <script src="./og-hero-carousel.js?v=2" defer></script>
 </body>
 </html>

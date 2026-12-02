@@ -552,7 +552,8 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.dataset.go = "mod-painel";
-    btn.textContent = "Moderador";
+    btn.title = "Painel de Moderação";
+    btn.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Moderador</span>`;
     nav.appendChild(btn);
   }
 
