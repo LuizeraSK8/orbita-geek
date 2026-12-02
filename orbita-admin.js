@@ -1,8 +1,8 @@
-/* Órbita Geek — Painel de Moderador / Admin via Supabase (sem duplicação e com persistência pós-F5) */
+/* Órbita Geek — Painel de Moderador / Admin via Supabase (com persistência reforçada pós-F5) */
 (() => {
   const $ = (id) => document.getElementById(id);
-  const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v2";
-  const CACHE_CAL_KEY = "og_mod_lancamentos_cache_v2";
+  const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v1";
+  const CACHE_CAL_KEY = "og_mod_lancamentos_cache_v1";
 
   const slugify = (s) =>
     String(s || "")
@@ -12,14 +12,6 @@
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 80) || `item-${Date.now()}`;
-
-  const normKey = (v) =>
-    String(v || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .trim();
 
   const escapeHtml = (v) =>
     String(v ?? "")
@@ -52,28 +44,11 @@
     } catch (_) {}
   }
 
-  function dedupeItems(items) {
-    if (!Array.isArray(items)) return [];
-    const seenSlugs = new Set();
-    const seenTitles = new Set();
-    const out = [];
-    for (const item of items) {
-      if (!item || typeof item !== "object") continue;
-      const slug = normKey(item.slug);
-      const title = normKey(item.titulo);
-      if ((slug && seenSlugs.has(slug)) || (title && seenTitles.has(title))) continue;
-      if (slug) seenSlugs.add(slug);
-      if (title) seenTitles.add(title);
-      out.push(item);
-    }
-    return out;
-  }
-
   let currentUser = null;
   let isMod = false;
   let dbCalendarItems = readCache(CACHE_CAL_KEY);
-  let dbNewsItems = dedupeItems(readCache(CACHE_NEWS_KEY));
-  let applyingNow = false;
+  let dbNewsItems = readCache(CACHE_NEWS_KEY);
+  let reapplyingNews = false;
 
   async function inspectUserFromSupabase(sb, fallbackUser) {
     let user = fallbackUser || null;
@@ -152,22 +127,6 @@
     return tipo.includes("filme") || tipo.includes("cinema") || tipo.includes("movie");
   }
 
-  function dedupeContainerCards(container) {
-    if (!container) return;
-    const seen = new Set();
-    const cards = Array.from(container.querySelectorAll("article.ncard, article.film, .post"));
-    for (const card of cards) {
-      const titleEl = card.querySelector("h3, h4");
-      const key = normKey(titleEl ? titleEl.textContent : card.textContent);
-      if (!key) continue;
-      if (seen.has(key)) {
-        card.remove();
-      } else {
-        seen.add(key);
-      }
-    }
-  }
-
   function renderRemoteFilmsIntoTab() {
     const grid = $("films");
     if (!grid) return;
@@ -188,8 +147,8 @@
     const combined = [...fromCalendar, ...fromNews];
     const seen = new Set();
     const unique = combined.filter((item) => {
-      const key = `${normKey(item.titulo)}|${normKey(item.inicio)}`;
-      if (!item.titulo || seen.has(key)) return false;
+      const key = `${String(item.titulo || "").toLowerCase()}|${String(item.inicio || "")}`;
+      if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -221,32 +180,21 @@
       `;
       grid.prepend(card);
     });
-
-    dedupeContainerCards(grid);
-  }
-
-  function hasNativeRenderer() {
-    return typeof window.OG?.setAutoNews === "function";
   }
 
   function injectNewsFallbackCards() {
-    if (hasNativeRenderer()) {
-      document.querySelectorAll('[data-og-mod-news="1"], [data-og-mod-homenews="1"]').forEach((el) => el.remove());
-      return;
-    }
     if (!Array.isArray(dbNewsItems) || !dbNewsItems.length) return;
 
     const newsGrid = $("news");
     if (newsGrid) {
       newsGrid.querySelectorAll('[data-og-mod-news="1"]').forEach((el) => el.remove());
       const existingTitles = new Set(
-        Array.from(newsGrid.querySelectorAll("h3")).map((el) => normKey(el.textContent))
+        Array.from(newsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
       );
 
       [...dbNewsItems].reverse().forEach((n, idx) => {
-        const titleKey = normKey(n.titulo);
-        if (!titleKey || existingTitles.has(titleKey)) return;
-        existingTitles.add(titleKey);
+        const titleNorm = String(n.titulo || "").trim().toLowerCase();
+        if (!titleNorm || existingTitles.has(titleNorm)) return;
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -281,13 +229,12 @@
     if (homeNewsGrid) {
       homeNewsGrid.querySelectorAll('[data-og-mod-homenews="1"]').forEach((el) => el.remove());
       const existingHomeTitles = new Set(
-        Array.from(homeNewsGrid.querySelectorAll("h3")).map((el) => normKey(el.textContent))
+        Array.from(homeNewsGrid.querySelectorAll("h3")).map((el) => el.textContent.trim().toLowerCase())
       );
 
       dbNewsItems.slice(0, 3).reverse().forEach((n, idx) => {
-        const titleKey = normKey(n.titulo);
-        if (!titleKey || existingHomeTitles.has(titleKey)) return;
-        existingHomeTitles.add(titleKey);
+        const titleNorm = String(n.titulo || "").trim().toLowerCase();
+        if (!titleNorm || existingHomeTitles.has(titleNorm)) return;
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -312,33 +259,27 @@
   }
 
   function applyNewsEverywhere() {
-    if (applyingNow) return;
-    applyingNow = true;
+    if (reapplyingNews) return;
+    reapplyingNews = true;
     try {
-      dbNewsItems = dedupeItems(dbNewsItems);
-
       if (window.OG_CONTEUDO && Array.isArray(window.OG_CONTEUDO.noticias)) {
-        const dbSlugs = new Set(dbNewsItems.map((n) => normKey(n?.slug)).filter(Boolean));
-        const dbTitles = new Set(dbNewsItems.map((n) => normKey(n?.titulo)).filter(Boolean));
-        const base = dedupeItems(window.OG_CONTEUDO.noticias).filter((n) => {
-          const s = normKey(n?.slug);
-          const t = normKey(n?.titulo);
-          return (s ? !dbSlugs.has(s) : true) && (t ? !dbTitles.has(t) : true);
-        });
+        const slugs = new Set(dbNewsItems.map((n) => n?.slug).filter(Boolean));
+        const titles = new Set(dbNewsItems.map((n) => String(n?.titulo || "").toLowerCase()).filter(Boolean));
+        const base = window.OG_CONTEUDO.noticias.filter(
+          (n) => n && !slugs.has(n.slug) && !titles.has(String(n.titulo || "").toLowerCase())
+        );
         window.OG_CONTEUDO.noticias = [...dbNewsItems, ...base];
       }
 
-      if (hasNativeRenderer()) {
+      if (typeof window.OG?.setAutoNews === "function") {
         window.OG.setAutoNews(dbNewsItems);
       }
 
       injectNewsFallbackCards();
-      dedupeContainerCards($("news"));
-      dedupeContainerCards($("homeNews"));
       renderRemoteFilmsIntoTab();
       renderManageLists();
     } finally {
-      applyingNow = false;
+      reapplyingNews = false;
     }
   }
 
@@ -391,8 +332,8 @@
     dbCalendarItems = Array.isArray(items) ? items : [];
     writeCache(CACHE_CAL_KEY, dbCalendarItems);
     const base = Array.isArray(window.OG_CONTEUDO?.lancamentos) ? window.OG_CONTEUDO.lancamentos : [];
-    const dbIds = new Set(dbCalendarItems.map((i) => normKey(i?.id)).filter(Boolean));
-    const filteredBase = base.filter((i) => i && !dbIds.has(normKey(i.id)));
+    const dbIds = new Set(dbCalendarItems.map((i) => i?.id).filter(Boolean));
+    const filteredBase = base.filter((i) => i && !dbIds.has(i.id));
     if (window.OG_CONTEUDO) {
       window.OG_CONTEUDO.lancamentos = [...filteredBase, ...dbCalendarItems];
     }
@@ -425,20 +366,38 @@
         .order("data", { ascending: false })
         .limit(50);
       if (!error && Array.isArray(data)) {
-        dbNewsItems = dedupeItems(data);
+        dbNewsItems = data;
         writeCache(CACHE_NEWS_KEY, dbNewsItems);
         applyNewsEverywhere();
-        document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: dbNewsItems } }));
+        document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: data } }));
       }
     } catch (_) {}
   }
 
   function setupNewsWatchers() {
-    [1000, 2600, 5200].forEach((delay) => {
+    const newsGrid = $("news");
+    if (newsGrid && typeof MutationObserver !== "undefined") {
+      const obs = new MutationObserver(() => {
+        if (reapplyingNews || !dbNewsItems.length) return;
+        const hasAnyModCard = newsGrid.querySelector('[data-og-mod-news="1"]');
+        const firstTitle = dbNewsItems[0]?.titulo?.trim().toLowerCase();
+        const alreadyRendered =
+          hasAnyModCard ||
+          (firstTitle &&
+            Array.from(newsGrid.querySelectorAll("h3")).some(
+              (el) => el.textContent.trim().toLowerCase() === firstTitle
+            ));
+        if (!alreadyRendered) {
+          injectNewsFallbackCards();
+        }
+      });
+      obs.observe(newsGrid, { childList: true });
+    }
+
+    // Reaplica após o leitor de RSS terminar (evita que o RSS sobrescreva as notícias do Supabase)
+    [800, 2200, 4500].forEach((delay) => {
       setTimeout(() => {
         if (dbNewsItems.length) applyNewsEverywhere();
-        dedupeContainerCards($("news"));
-        dedupeContainerCards($("homeNews"));
       }, delay);
     });
 
@@ -446,9 +405,7 @@
       if (e.target.closest('[data-go="noticias"], [data-go="inicio"], #nfil button')) {
         setTimeout(() => {
           if (dbNewsItems.length) applyNewsEverywhere();
-          dedupeContainerCards($("news"));
-          dedupeContainerCards($("homeNews"));
-        }, 90);
+        }, 60);
       }
     });
   }
@@ -719,7 +676,7 @@
           const { error } = await sb.from("auto_news").insert(payload);
           if (error) throw error;
 
-          dbNewsItems = dedupeItems([payload, ...dbNewsItems]);
+          dbNewsItems = [payload, ...dbNewsItems];
           writeCache(CACHE_NEWS_KEY, dbNewsItems);
           applyNewsEverywhere();
           await loadRemoteNews();
@@ -832,6 +789,7 @@
     ensurePanelUI();
     setupNewsWatchers();
 
+    // Aplica imediatamente o espelho salvo antes mesmo de o Supabase responder
     if (dbNewsItems.length) applyNewsEverywhere();
     if (dbCalendarItems.length) mergeCalendar(dbCalendarItems);
 
