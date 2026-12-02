@@ -1,4 +1,4 @@
-/* Órbita Geek — Painel de Moderador / Admin via Supabase (com persistência reforçada pós-F5) */
+/* Órbita Geek — Painel de Moderador / Admin via Supabase (sem duplicação com o renderizador nativo) */
 (() => {
   const $ = (id) => document.getElementById(id);
   const CACHE_NEWS_KEY = "og_mod_auto_news_cache_v1";
@@ -62,7 +62,7 @@
   }
 
   async function checkModRole(user) {
-    if (!user) return { ok: false, reason: "Sem usuário autenticado." };
+    if (!user) return { ok: false, reason: "Sem utilizador autenticado." };
     const sb = getSupabase();
     if (!sb) return { ok: false, reason: "Cliente Supabase não encontrado na janela." };
 
@@ -182,7 +182,15 @@
     });
   }
 
+  function hasNativeRenderer() {
+    return typeof window.OG?.setAutoNews === "function";
+  }
+
   function injectNewsFallbackCards() {
+    if (hasNativeRenderer()) {
+      document.querySelectorAll('[data-og-mod-news="1"], [data-og-mod-homenews="1"]').forEach((el) => el.remove());
+      return;
+    }
     if (!Array.isArray(dbNewsItems) || !dbNewsItems.length) return;
 
     const newsGrid = $("news");
@@ -195,6 +203,7 @@
       [...dbNewsItems].reverse().forEach((n, idx) => {
         const titleNorm = String(n.titulo || "").trim().toLowerCase();
         if (!titleNorm || existingTitles.has(titleNorm)) return;
+        existingTitles.add(titleNorm);
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -235,6 +244,7 @@
       dbNewsItems.slice(0, 3).reverse().forEach((n, idx) => {
         const titleNorm = String(n.titulo || "").trim().toLowerCase();
         if (!titleNorm || existingHomeTitles.has(titleNorm)) return;
+        existingHomeTitles.add(titleNorm);
 
         const card = document.createElement("article");
         card.className = "ncard tilt";
@@ -271,7 +281,7 @@
         window.OG_CONTEUDO.noticias = [...dbNewsItems, ...base];
       }
 
-      if (typeof window.OG?.setAutoNews === "function") {
+      if (hasNativeRenderer()) {
         window.OG.setAutoNews(dbNewsItems);
       }
 
@@ -375,27 +385,7 @@
   }
 
   function setupNewsWatchers() {
-    const newsGrid = $("news");
-    if (newsGrid && typeof MutationObserver !== "undefined") {
-      const obs = new MutationObserver(() => {
-        if (reapplyingNews || !dbNewsItems.length) return;
-        const hasAnyModCard = newsGrid.querySelector('[data-og-mod-news="1"]');
-        const firstTitle = dbNewsItems[0]?.titulo?.trim().toLowerCase();
-        const alreadyRendered =
-          hasAnyModCard ||
-          (firstTitle &&
-            Array.from(newsGrid.querySelectorAll("h3")).some(
-              (el) => el.textContent.trim().toLowerCase() === firstTitle
-            ));
-        if (!alreadyRendered) {
-          injectNewsFallbackCards();
-        }
-      });
-      obs.observe(newsGrid, { childList: true });
-    }
-
-    // Reaplica após o leitor de RSS terminar (evita que o RSS sobrescreva as notícias do Supabase)
-    [800, 2200, 4500].forEach((delay) => {
+    [900, 2500, 5000].forEach((delay) => {
       setTimeout(() => {
         if (dbNewsItems.length) applyNewsEverywhere();
       }, delay);
@@ -405,7 +395,7 @@
       if (e.target.closest('[data-go="noticias"], [data-go="inicio"], #nfil button')) {
         setTimeout(() => {
           if (dbNewsItems.length) applyNewsEverywhere();
-        }, 60);
+        }, 80);
       }
     });
   }
@@ -431,7 +421,7 @@
         </div>
 
         <div id="ogModLoginBox">
-          <p class="muted" style="margin-bottom:12px">Entre com sua conta de moderador cadastrada no Supabase para liberar a publicação.</p>
+          <p class="muted" style="margin-bottom:12px">Entre com a sua conta de moderador cadastrada no Supabase para liberar a publicação.</p>
           <form id="ogModLoginForm" style="display:grid;gap:10px">
             <input type="email" id="ogModEmail" placeholder="E-mail de moderador" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
             <input type="password" id="ogModPass" placeholder="Senha" required style="padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit">
@@ -532,7 +522,7 @@
     if ($("ogPubData")) $("ogPubData").value = today;
 
     $("ogModRefreshLists")?.addEventListener("click", async () => {
-      if ($("ogDelStatus")) $("ogDelStatus").textContent = "Atualizando listas...";
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = "A atualizar listas...";
       await loadRemoteNews();
       await loadRemoteCalendar();
       if ($("ogDelStatus")) $("ogDelStatus").textContent = "Listas atualizadas.";
@@ -552,11 +542,11 @@
       if (!sb) return;
 
       const title = (delNewsBtn || delCalBtn).getAttribute("data-del-title") || "este item";
-      if (!window.confirm(`Tem certeza que deseja excluir "${title}"?`)) return;
+      if (!window.confirm(`Tem a certeza de que pretende excluir "${title}"?`)) return;
 
       const btn = delNewsBtn || delCalBtn;
       btn.disabled = true;
-      if ($("ogDelStatus")) $("ogDelStatus").textContent = `Excluindo "${title}"...`;
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = `A excluir "${title}"...`;
 
       try {
         if (delNewsBtn) {
@@ -583,7 +573,7 @@
         if ($("ogDelStatus")) $("ogDelStatus").textContent = `"${title}" excluído com sucesso!`;
       } catch (err) {
         if ($("ogDelStatus")) {
-          $("ogDelStatus").textContent = `Erro ao excluir: ${err.message || err}. Verifique se a política DELETE no Supabase está liberada.`;
+          $("ogDelStatus").textContent = `Erro ao excluir: ${err.message || err}. Verifique se a política DELETE no Supabase está ativa.`;
         }
       } finally {
         btn.disabled = false;
@@ -611,7 +601,7 @@
       }
       const email = $("ogModEmail").value.trim();
       const password = $("ogModPass").value;
-      if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "Entrando...";
+      if ($("ogModAuthMsg")) $("ogModAuthMsg").textContent = "A entrar...";
 
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
@@ -649,7 +639,7 @@
       if (!titulo || !resumo) return;
 
       if ($("ogPubSubmit")) $("ogPubSubmit").disabled = true;
-      if ($("ogPubStatus")) $("ogPubStatus").textContent = "Publicando no Supabase...";
+      if ($("ogPubStatus")) $("ogPubStatus").textContent = "A publicar no Supabase...";
 
       try {
         if (destino === "noticia") {
@@ -681,7 +671,7 @@
           applyNewsEverywhere();
           await loadRemoteNews();
 
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada e salva com sucesso!";
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Notícia publicada e guardada com sucesso!";
         } else {
           const id = `${slugify(titulo)}-${Date.now().toString(36).slice(-4)}`;
           const payload = {
@@ -702,7 +692,7 @@
           mergeCalendar(dbCalendarItems);
           await loadRemoteCalendar();
 
-          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado e salvo com sucesso!";
+          if ($("ogPubStatus")) $("ogPubStatus").textContent = "Lançamento/filme publicado e guardado com sucesso!";
         }
 
         $("ogModPublishForm").reset();
@@ -771,7 +761,7 @@
     if (editorBox) editorBox.style.display = "block";
     if (logoutBtn) logoutBtn.style.display = "inline-flex";
     if ($("ogModUserInfo")) {
-      $("ogModUserInfo").textContent = `Logado como moderador: ${currentUser.email}`;
+      $("ogModUserInfo").textContent = `Com sessão iniciada como moderador: ${currentUser.email}`;
     }
     renderManageLists();
   }
@@ -789,7 +779,6 @@
     ensurePanelUI();
     setupNewsWatchers();
 
-    // Aplica imediatamente o espelho salvo antes mesmo de o Supabase responder
     if (dbNewsItems.length) applyNewsEverywhere();
     if (dbCalendarItems.length) mergeCalendar(dbCalendarItems);
 
