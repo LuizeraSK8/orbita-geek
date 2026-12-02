@@ -25,17 +25,37 @@
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "");
 
+  const normalizarUrl = (rawUrl = "") => {
+    const s = String(rawUrl || "").trim();
+    if (!s) return "";
+    try {
+      const u = new URL(s, location.origin);
+      u.hash = "";
+      return `${u.origin}${u.pathname}`.replace(/\/+$/, "").toLowerCase();
+    } catch (_) {
+      return normalizarChave(s);
+    }
+  };
+
   function deduplicarNoticias(lista) {
-    const vistos = new Set();
+    const vistasUrl = new Set();
+    const vistasTitulo = new Set();
+    const vistasSlug = new Set();
     const unicos = [];
 
     for (const item of lista || []) {
       if (!item || !item.titulo) continue;
-      const chaveUrl = normalizarChave(item.url || "");
-      const chaveTitulo = normalizarChave(item.titulo);
-      const chave = chaveUrl || chaveTitulo;
-      if (!chave || vistos.has(chave)) continue;
-      vistos.add(chave);
+      const kUrl = normalizarUrl(item.url || item.fonteUrl || "");
+      const kTitulo = normalizarChave(item.titulo);
+      const kSlug = normalizarChave(item.slug || "");
+
+      if ((kUrl && vistasUrl.has(kUrl)) || (kTitulo && vistasTitulo.has(kTitulo)) || (kSlug && vistasSlug.has(kSlug))) {
+        continue;
+      }
+
+      if (kUrl) vistasUrl.add(kUrl);
+      if (kTitulo) vistasTitulo.add(kTitulo);
+      if (kSlug) vistasSlug.add(kSlug);
       unicos.push(item);
     }
 
@@ -47,10 +67,10 @@
       .filter((n) => isHttps(n.image) && isHttps(n.link) && n.title)
       .map((n, idx) => {
         const idNum = Number(n.id);
-        const sufixo = idNum || normalizarChave(n.link || n.title).slice(0, 12) || idx;
+        const sufixo = idNum || normalizarChave(n.link || n.title).replace(/[^a-z0-9]+/g, "-").slice(0, 18) || idx;
         return {
           slug: `auto-${sufixo}`,
-          titulo: String(n.title).trim(),
+          titulo: limparTexto(n.title),
           resumo: limparTexto(n.summary || ""),
           categoria: n.category || "Notícias",
           data: n.published_at || new Date().toISOString(),
