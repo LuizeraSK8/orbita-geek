@@ -1,4 +1,4 @@
-/* Órbita Geek — Notícias automáticas + leitura completa sem duplicação */
+/* Órbita Geek — Notícias automáticas + leitura completa sem duplicação e datas corretas */
 (() => {
   const $ = (id) => document.getElementById(id);
 
@@ -10,7 +10,7 @@
   ];
 
   const RSS2JSON_BASE = "https://api.rss2json.com/v1/api.json?rss_url=";
-  const CACHE_KEY = "og_auto_news_v4";
+  const CACHE_KEY = "og_auto_news_v5";
   const CACHE_TTL = 30 * 60 * 1000;
   const MAX_ITEMS = 12;
 
@@ -86,8 +86,37 @@
     return null;
   }
 
+  function parseDateSafe(dateInput) {
+    if (!dateInput) return new Date();
+    if (typeof dateInput === "number") return new Date(dateInput);
+
+    const str = String(dateInput).trim();
+    // Datas ISO apenas no formato YYYY-MM-DD devem ser criadas no fuso local (não UTC!)
+    const isoDayMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoDayMatch) {
+      const year = Number(isoDayMatch[1]);
+      const month = Number(isoDayMatch[2]) - 1;
+      const day = Number(isoDayMatch[3]);
+      return new Date(year, month, day, 12, 0, 0);
+    }
+
+    // Datas no formato DD/MM/YYYY
+    const brDayMatch = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (brDayMatch) {
+      const day = Number(brDayMatch[1]);
+      const month = Number(brDayMatch[2]) - 1;
+      const year = Number(brDayMatch[3]);
+      return new Date(year, month, day, 12, 0, 0);
+    }
+
+    // Timestamps ou strings com horário no formato "YYYY-MM-DD HH:mm:ss"
+    const normalizedStr = str.includes(" ") && !str.includes("T") ? str.replace(" ", "T") : str;
+    const d = new Date(normalizedStr);
+    return Number.isNaN(d.getTime()) ? new Date() : d;
+  }
+
   function formatDatePt(dateInput) {
-    const d = dateInput ? new Date(dateInput) : new Date();
+    const d = parseDateSafe(dateInput);
     if (Number.isNaN(d.getTime())) return "Hoje";
     const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     return `${String(d.getDate()).padStart(2, "0")} de ${meses[d.getMonth()]}`;
@@ -104,9 +133,11 @@
     const url = raw.url || raw.fonteUrl || raw.link || "";
     const category = raw.categoria || fallbackCat || "Games";
     const source = raw.fonte || raw.credito || fallbackFonte || "Órbita Geek";
-    const dateLabel = raw.data ? formatDatePt(raw.data) : formatDatePt(raw.pubDate);
-    const parsedTime = raw.data ? Date.parse(raw.data) : raw.pubDate ? Date.parse(raw.pubDate) : Date.now();
-    const ts = Number.isNaN(parsedTime) ? Date.now() : parsedTime;
+
+    const rawDateCandidate = raw.data || raw.created_at || raw.pubDate || null;
+    const parsedDate = parseDateSafe(rawDateCandidate);
+    const dateLabel = rawDateCandidate ? formatDatePt(parsedDate) : formatDatePt(new Date());
+    const ts = Number.isNaN(parsedDate.getTime()) ? Date.now() : parsedDate.getTime();
 
     return {
       slug: raw.slug || slugify(`${title}-${dateLabel}`),
