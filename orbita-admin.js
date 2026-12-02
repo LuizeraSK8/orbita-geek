@@ -111,7 +111,6 @@
     const grid = $("films");
     if (!grid) return;
 
-    // Remove cards injetados anteriormente pelo painel para não duplicar
     grid.querySelectorAll('[data-og-mod-film="1"]').forEach((el) => el.remove());
 
     const fromCalendar = (Array.isArray(dbCalendarItems) ? dbCalendarItems : []).filter(isFilmItem);
@@ -163,17 +162,61 @@
     });
   }
 
+  function renderManageLists() {
+    const newsListEl = $("ogModManageNews");
+    const calListEl = $("ogModManageCal");
+
+    if (newsListEl) {
+      if (!dbNewsItems.length) {
+        newsListEl.innerHTML = `<p class="muted" style="font-size:.86rem">Nenhuma notícia publicada no Supabase.</p>`;
+      } else {
+        newsListEl.innerHTML = dbNewsItems
+          .map(
+            (n) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.25)">
+              <div style="min-width:0">
+                <strong style="display:block;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(n.titulo)}</strong>
+                <span class="muted" style="font-size:.78rem">${escapeHtml(n.categoria || "Notícia")} · ${escapeHtml(n.data || "")}</span>
+              </div>
+              <button type="button" class="btn s sm" data-del-news="${escapeHtml(n.slug || "")}" data-del-title="${escapeHtml(n.titulo || "")}" style="flex:none;border-color:#ef4444;color:#fca5a5">Excluir</button>
+            </div>
+          `
+          )
+          .join("");
+      }
+    }
+
+    if (calListEl) {
+      if (!dbCalendarItems.length) {
+        calListEl.innerHTML = `<p class="muted" style="font-size:.86rem">Nenhum lançamento/filme publicado no Supabase.</p>`;
+      } else {
+        calListEl.innerHTML = dbCalendarItems
+          .map(
+            (c) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.25)">
+              <div style="min-width:0">
+                <strong style="display:block;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.titulo)}</strong>
+                <span class="muted" style="font-size:.78rem">${escapeHtml(c.tipo || "Lançamento")} · ${escapeHtml(c.inicio || "")}</span>
+              </div>
+              <button type="button" class="btn s sm" data-del-cal="${escapeHtml(c.id || "")}" data-del-title="${escapeHtml(c.titulo || "")}" style="flex:none;border-color:#ef4444;color:#fca5a5">Excluir</button>
+            </div>
+          `
+          )
+          .join("");
+      }
+    }
+  }
+
   function mergeCalendar(items) {
     dbCalendarItems = Array.isArray(items) ? items : [];
     const base = Array.isArray(window.OG_CONTEUDO?.lancamentos) ? window.OG_CONTEUDO.lancamentos : [];
-    const map = new Map();
-    [...base, ...dbCalendarItems].forEach((item) => {
-      if (item && item.id) map.set(item.id, item);
-    });
+    const dbIds = new Set(dbCalendarItems.map((i) => i?.id).filter(Boolean));
+    const filteredBase = base.filter((i) => i && !dbIds.has(i.id));
     if (window.OG_CONTEUDO) {
-      window.OG_CONTEUDO.lancamentos = Array.from(map.values());
+      window.OG_CONTEUDO.lancamentos = [...filteredBase, ...dbCalendarItems];
     }
     renderRemoteFilmsIntoTab();
+    renderManageLists();
     document.dispatchEvent(new CustomEvent("og:calendar-updated", { detail: { items: dbCalendarItems } }));
   }
 
@@ -206,6 +249,7 @@
           window.OG.setAutoNews(data);
         }
         renderRemoteFilmsIntoTab();
+        renderManageLists();
         document.dispatchEvent(new CustomEvent("og:news-updated", { detail: { items: data } }));
       }
     } catch (_) {}
@@ -302,6 +346,26 @@
             <button type="submit" class="btn" id="ogPubSubmit">Publicar agora</button>
           </form>
           <p id="ogPubStatus" class="muted" style="margin-top:12px"></p>
+
+          <hr style="border:0;border-top:1px solid rgba(255,255,255,.12);margin:24px 0">
+
+          <div style="display:grid;gap:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <h3 style="margin:0">Gerenciar / Excluir publicações</h3>
+              <button type="button" class="btn s sm" id="ogModRefreshLists">Atualizar listas</button>
+            </div>
+            <p id="ogDelStatus" class="muted" style="margin:0;font-size:.86rem"></p>
+
+            <div>
+              <h4 style="margin:0 0 8px;font-size:.9rem;opacity:.85">Notícias publicadas (auto_news)</h4>
+              <div id="ogModManageNews" style="display:grid;gap:8px"></div>
+            </div>
+
+            <div>
+              <h4 style="margin:0 0 8px;font-size:.9rem;opacity:.85">Lançamentos / Filmes publicados (lancamentos)</h4>
+              <div id="ogModManageCal" style="display:grid;gap:8px"></div>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -311,6 +375,61 @@
 
     const today = new Date().toISOString().slice(0, 10);
     if ($("ogPubData")) $("ogPubData").value = today;
+
+    $("ogModRefreshLists")?.addEventListener("click", async () => {
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = "Atualizando listas...";
+      await loadRemoteNews();
+      await loadRemoteCalendar();
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = "Listas atualizadas.";
+    });
+
+    container.addEventListener("click", async (e) => {
+      const delNewsBtn = e.target.closest("[data-del-news]");
+      const delCalBtn = e.target.closest("[data-del-cal]");
+      if (!delNewsBtn && !delCalBtn) return;
+
+      if (!currentUser || !isMod) {
+        if ($("ogDelStatus")) $("ogDelStatus").textContent = "Apenas moderador autenticado pode excluir.";
+        return;
+      }
+
+      const sb = getSupabase();
+      if (!sb) return;
+
+      const title = (delNewsBtn || delCalBtn).getAttribute("data-del-title") || "este item";
+      if (!window.confirm(`Tem certeza que deseja excluir "${title}"?`)) return;
+
+      const btn = delNewsBtn || delCalBtn;
+      btn.disabled = true;
+      if ($("ogDelStatus")) $("ogDelStatus").textContent = `Excluindo "${title}"...`;
+
+      try {
+        if (delNewsBtn) {
+          const slug = delNewsBtn.getAttribute("data-del-news");
+          const query = slug
+            ? sb.from("auto_news").delete().eq("slug", slug)
+            : sb.from("auto_news").delete().eq("titulo", title);
+          const { error } = await query;
+          if (error) throw error;
+          await loadRemoteNews();
+        } else if (delCalBtn) {
+          const id = delCalBtn.getAttribute("data-del-cal");
+          const query = id
+            ? sb.from("lancamentos").delete().eq("id", id)
+            : sb.from("lancamentos").delete().eq("titulo", title);
+          const { error } = await query;
+          if (error) throw error;
+          await loadRemoteCalendar();
+        }
+        if ($("ogDelStatus")) $("ogDelStatus").textContent = `"${title}" excluído com sucesso!`;
+      } catch (err) {
+        if ($("ogDelStatus")) {
+          $("ogDelStatus").textContent = `Erro ao excluir: ${err.message || err}. Verifique se a política DELETE no Supabase está liberada.`;
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     $("ogModRecheck")?.addEventListener("click", async () => {
       const sb = getSupabase();
@@ -447,6 +566,7 @@
     $("nav")?.classList.remove("open");
     $("menu")?.setAttribute("aria-expanded", "false");
     document.title = "Painel Moderador — Órbita Geek";
+    renderManageLists();
   }
 
   async function refreshAuthState(user) {
@@ -483,6 +603,7 @@
     if ($("ogModUserInfo")) {
       $("ogModUserInfo").textContent = `Logado como moderador: ${currentUser.email}`;
     }
+    renderManageLists();
   }
 
   function handleHash() {
